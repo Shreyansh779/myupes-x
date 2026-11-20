@@ -49,7 +49,9 @@ jobs:
         working-directory: ios
         run: |
           WS=$(ls -d *.xcworkspace | head -n1)
-          SCHEME=$(xcodebuild -list -workspace "$WS" -json | python3 -c "import sys,json;print(json.load(sys.stdin)['workspace']['schemes'][0])")
+          # The app scheme matches the generated .xcodeproj name (NOT a Pods scheme like "boost").
+          PROJ=$(ls -d *.xcodeproj | head -n1)
+          SCHEME="${PROJ%.xcodeproj}"
           echo "workspace=$WS" >> "$GITHUB_OUTPUT"
           echo "scheme=$SCHEME"  >> "$GITHUB_OUTPUT"
           echo "Using workspace=$WS scheme=$SCHEME"
@@ -70,8 +72,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
-            DEVELOPMENT_TEAM="" \
-            | xcpretty || true
+            DEVELOPMENT_TEAM=""
 
       - name: Package .ipa from archive
         working-directory: ios
