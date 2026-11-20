@@ -60,25 +60,26 @@ jobs:
         working-directory: ios
         run: |
           set -eo pipefail
+          # Plain unsigned build (not archive) — avoids archive's signing/export
+          # requirements entirely; the .app lands in DerivedData.
           xcodebuild \
             -workspace "${{ steps.xc.outputs.workspace }}" \
             -scheme "${{ steps.xc.outputs.scheme }}" \
             -configuration Release \
             -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -archivePath "$PWD/build/App.xcarchive" \
-            archive \
+            -derivedDataPath "$PWD/build" \
+            ONLY_ACTIVE_ARCH=NO \
+            build \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES \
             DEVELOPMENT_TEAM=""
 
-      - name: Package .ipa from archive
+      - name: Package .ipa
         working-directory: ios
         run: |
           set -e
-          APP=$(ls -d build/App.xcarchive/Products/Applications/*.app | head -n1)
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -n1)
           echo "App bundle: $APP"
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
