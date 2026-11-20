@@ -1,11 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import * as client from '../api/client';
+import type { Session } from '../api/client';
 
 type AuthState = {
   ready: boolean;
   signedIn: boolean;
   demoMode: boolean;
-  signIn: (userId: string, password: string) => Promise<void>;
+  completeLogin: (s: Session) => Promise<void>;
   enterDemo: () => void;
   signOut: () => Promise<void>;
 };
@@ -19,14 +20,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      const { access } = await client.tokenStore.get();
-      setSignedIn(!!access);
+      setSignedIn(await client.hasSession());
       setReady(true);
     })();
   }, []);
 
-  const signIn = async (userId: string, password: string) => {
-    await client.login(userId, password);
+  const completeLogin = async (s: Session) => {
+    await client.sessionStore.set(s);
     setDemoMode(false);
     setSignedIn(true);
   };
@@ -43,7 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ ready, signedIn, demoMode, signIn, enterDemo, signOut }}>
+    <Ctx.Provider value={{ ready, signedIn, demoMode, completeLogin, enterDemo, signOut }}>
       {children}
     </Ctx.Provider>
   );

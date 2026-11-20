@@ -53,26 +53,27 @@ use a dev build or the sideloaded IPA for the real thing.
 
 ## Going live (real UPES data)
 
-Login hits `POST sso/api/account/oauth2/token` with your Student ID + password,
-**plus** a `client_id`/`clientSecret` pair that's the same for every student. Until
-you provide that pair the app runs in **demo mode** (all screens show sample data).
+Tap **Continue with UPES** on the login screen. The app opens the real UPES
+single‑sign‑on page in an in‑app WebView; you log in there (with reCAPTCHA, same
+as the website). Once the portal loads, on‑device JavaScript captures the
+`AccessToken`, your student id, and the gateway headers the API requires, hands
+them to the app, and you land on your real dashboard. **Nothing is pasted and no
+secret is baked into the app** — every credential is read at runtime on your
+device (`src/app/webview-login.tsx`).
 
-Get the pair in 30 seconds — no reverse engineering needed:
+The data layer (`src/api/`) then calls the live gateway directly:
 
-1. Open **myupes-beta.upes.ac.in** in a desktop browser → DevTools → **Network**.
-2. Log in. Find the **`oauth2/token`** request; its URL ends with
-   `?client_id=…&clientSecret=…`. Both values are in plain sight.
-3. In the app: **Profile → Go live (SSO setup)** (or the link on the login screen),
-   paste both, tap **Test connection**, then **Save & go live**.
-4. Sign out, log back in with your Student ID + password — you're on real data.
+- Base: `https://myupes-beta.upes.ac.in/apigateway/`
+- Headers: `Authorization: Bearer …`, `x-applicationname`, `x-requestfrom`,
+  `x-appsecret`, `x-studentUniqueId`, `Accept`
+- Verified live endpoints mapped to real response shapes: profile
+  (`connect-portal/api/studentloginbasicinfo`), attendance
+  (`student-attendance/studentattendancesummary`), fees
+  (`financeintegrations/api/getstudentschedulepaywithdueamt`), program progress,
+  notifications. Others are live‑first with a demo fallback so the UI always renders.
 
-Keys are stored only on your device (AsyncStorage `ssoClientId` / `ssoClientSecret`).
-The full reverse‑engineered endpoint map is in `src/api/endpoints.ts`; the token
-flow is in `src/api/client.ts`.
-
-> Note: the SSO config is also stored encrypted on-device by the official app
-> (CryptoJS AES, passphrase `GUSUPESSLCM`) — but the DevTools method above is far
-> simpler since the token request already exposes the keys as query params.
+**Demo mode** ("Explore in demo mode") shows sample data with no login — handy for
+screenshots or trying the UI.
 
 ## Project layout
 

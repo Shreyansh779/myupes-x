@@ -7,11 +7,8 @@
 
 export const BASE_URL = 'https://myupes-beta.upes.ac.in/';
 
-// Sub-url prefixes from the original config object.
-export const SUB = {
-  oneportal: 'sso/api/account/oauth2/', // SSO / OAuth2
-  apigateway: 'apigateway/', // connect-portal + academics gateway
-};
+// Every data API is served under the gateway (verified from a live session).
+export const GATEWAY = 'apigateway/';
 
 export const EP = {
   // --- Auth / SSO ---

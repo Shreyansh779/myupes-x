@@ -18,7 +18,6 @@ const ROWS: { icon: keyof typeof Ionicons.glyphMap; label: string; route?: strin
   { icon: 'help-buoy', label: 'Service requests', route: '/service-requests', color: gradients.mint[0] },
   { icon: 'calendar', label: 'Academic calendar', route: '/calendar', color: gradients.amber[0] },
   { icon: 'document-text', label: 'Documents & receipts', color: gradients.sunset[0] },
-  { icon: 'flash', label: 'Go live (SSO setup)', route: '/dev-settings', color: gradients.amber[0] },
   { icon: 'settings', label: 'Settings', color: '#8A8F9C' },
 ];
 
