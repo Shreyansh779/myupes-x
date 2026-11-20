@@ -36,6 +36,12 @@ jobs:
           xcodebuild -version
           swift --version
 
+      - name: Cache node_modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node-modules-${{ hashFiles('package-lock.json') }}
+
       - name: Install JS dependencies
         run: npm ci || npm install
 
@@ -44,11 +50,27 @@ jobs:
         env:
           CI: '1'
 
+      # Pods, CocoaPods specs, Swift Package Manager, and Xcode DerivedData.
+      # Keyed on deps+config so it invalidates when those change; restore-keys
+      # let a stale cache seed an incremental rebuild (only changed files recompile).
+      - name: Cache native build (Pods + SPM + DerivedData)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos
+            ~/Library/Caches/org.swift.swiftpm
+            ios/build
+          key: ${{ runner.os }}-ios-${{ hashFiles('package-lock.json', 'app.json') }}
+          restore-keys: |
+            ${{ runner.os }}-ios-
+
       - name: Install CocoaPods
         working-directory: ios
         run: |
           gem install cocoapods --no-document || true
-          pod install --repo-update
+          pod install
 
       - name: Resolve workspace & scheme
         id: xc
