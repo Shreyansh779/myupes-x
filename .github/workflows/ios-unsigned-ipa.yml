@@ -15,7 +15,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -27,8 +27,14 @@ jobs:
           node-version: 20
           cache: npm
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s /Applications/Xcode.app
+      - name: Select newest Xcode
+        # Expo SDK 58 / RN 0.88 ships SPM packages needing Swift 6.2 (Xcode 26+).
+        run: |
+          LATEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1 || echo /Applications/Xcode.app)
+          echo "Selecting $LATEST"
+          sudo xcode-select -s "$LATEST"
+          xcodebuild -version
+          swift --version
 
       - name: Install JS dependencies
         run: npm ci || npm install
