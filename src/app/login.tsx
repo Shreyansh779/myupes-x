@@ -140,6 +140,10 @@ export default function Login() {
               <Ionicons name="sparkles" size={16} color={t.text} />
               <Text style={{ color: t.text, fontWeight: '700' }}>Explore in demo mode</Text>
             </Press>
+            <Press haptic={false} onPress={() => router.push('/dev-settings')} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 6 }}>
+              <Ionicons name="flash-outline" size={14} color={t.textMuted} />
+              <Text style={{ color: t.textMuted, fontWeight: '700', fontSize: 12 }}>Set up live login (SSO keys)</Text>
+            </Press>
             <Text style={{ color: t.textFaint, fontSize: 11, textAlign: 'center', marginTop: 6, maxWidth: 300 }}>
               Unofficial student-built client for myupes-beta.upes.ac.in
             </Text>

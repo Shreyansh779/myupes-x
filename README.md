@@ -51,17 +51,28 @@ npx expo start        # press i for iOS simulator (needs a Mac), or scan in Expo
 \* Expo Go can't load the custom native modules (blur, svg, reanimated 4) fully —
 use a dev build or the sideloaded IPA for the real thing.
 
-## Connecting to the real UPES backend
+## Going live (real UPES data)
 
-The login hits `POST sso/api/account/oauth2/token` with your Student ID + password.
-The SSO handshake also needs a `ClientId`/`Secret` pair the official app provisions
-at runtime; set them once from your own session and they're stored securely:
+Login hits `POST sso/api/account/oauth2/token` with your Student ID + password,
+**plus** a `client_id`/`clientSecret` pair that's the same for every student. Until
+you provide that pair the app runs in **demo mode** (all screens show sample data).
 
-- `ssoClientId`, `ssoClientSecret` in AsyncStorage (see `src/api/client.ts`).
+Get the pair in 30 seconds — no reverse engineering needed:
 
-Until those are provided (or if the campus server rejects the request), every
-screen gracefully falls back to **demo data** so the app stays fully usable.
-The complete, reverse‑engineered endpoint map lives in `src/api/endpoints.ts`.
+1. Open **myupes-beta.upes.ac.in** in a desktop browser → DevTools → **Network**.
+2. Log in. Find the **`oauth2/token`** request; its URL ends with
+   `?client_id=…&clientSecret=…`. Both values are in plain sight.
+3. In the app: **Profile → Go live (SSO setup)** (or the link on the login screen),
+   paste both, tap **Test connection**, then **Save & go live**.
+4. Sign out, log back in with your Student ID + password — you're on real data.
+
+Keys are stored only on your device (AsyncStorage `ssoClientId` / `ssoClientSecret`).
+The full reverse‑engineered endpoint map is in `src/api/endpoints.ts`; the token
+flow is in `src/api/client.ts`.
+
+> Note: the SSO config is also stored encrypted on-device by the official app
+> (CryptoJS AES, passphrase `GUSUPESSLCM`) — but the DevTools method above is far
+> simpler since the token request already exposes the keys as query params.
 
 ## Project layout
 

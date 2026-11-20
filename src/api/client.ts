@@ -108,6 +108,13 @@ export async function api<T>(
 
 // --- Auth flow (OAuth2 SSO, recovered from the original app) ---
 
+export async function setSsoConfig(clientId: string, clientSecret: string) {
+  await AsyncStorage.multiSet([
+    [K.clientId, clientId.trim()],
+    [K.clientSecret, clientSecret.trim()],
+  ]);
+}
+
 export async function getSsoConfig() {
   // ClientId/Secret are provisioned at runtime by the original app's bootstrap.
   // Allow override via stored values; otherwise the token call still runs and
@@ -139,6 +146,25 @@ export async function login(userId: string, password: string): Promise<boolean> 
   if (!data?.access_token) throw new ApiError(500, 'No token returned');
   await tokenStore.set(data.access_token, data.refresh_token);
   return true;
+}
+
+/** Probe the token endpoint with the given SSO keys + throwaway creds.
+ *  A 400/401 means the client keys were accepted (only the user creds failed);
+ *  500 usually means the client_id/clientSecret pair itself is wrong. */
+export async function testSsoConfig(clientId: string, clientSecret: string) {
+  const qs = new URLSearchParams({ client_id: clientId.trim(), clientSecret: clientSecret.trim() }).toString();
+  try {
+    const res = await raw(`${EP.token}?${qs}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', platform: platformHeader },
+      body: JSON.stringify({ UserId: '__probe__', Password: '__probe__', Captcha: '-' }),
+      timeout: 10000,
+    });
+    const keysOk = res.status === 400 || res.status === 401 || res.status === 200;
+    return { status: res.status, keysOk };
+  } catch (e: any) {
+    return { status: 0, keysOk: false, error: e?.message ?? 'network error' };
+  }
 }
 
 async function tryRefresh(): Promise<boolean> {
