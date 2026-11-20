@@ -1,0 +1,96 @@
+name: Build unsigned iOS IPA
+
+# Builds a sideload-ready, UNSIGNED .ipa on a macOS runner.
+# No Apple Developer account needed. Install the artifact with AltStore,
+# SideStore, Sideloadly or ESign (they re-sign it with your own Apple ID).
+#
+# Run it: Actions tab -> "Build unsigned iOS IPA" -> Run workflow.
+# The .ipa appears under the run's "Artifacts" section when it finishes.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Install JS dependencies
+        run: npm ci || npm install
+
+      - name: Expo prebuild (generate native iOS project)
+        run: npx expo prebuild --platform ios --no-install --non-interactive
+        env:
+          CI: '1'
+
+      - name: Install CocoaPods
+        working-directory: ios
+        run: |
+          gem install cocoapods --no-document || true
+          pod install --repo-update
+
+      - name: Resolve workspace & scheme
+        id: xc
+        working-directory: ios
+        run: |
+          WS=$(ls -d *.xcworkspace | head -n1)
+          SCHEME=$(xcodebuild -list -workspace "$WS" -json | python3 -c "import sys,json;print(json.load(sys.stdin)['workspace']['schemes'][0])")
+          echo "workspace=$WS" >> "$GITHUB_OUTPUT"
+          echo "scheme=$SCHEME"  >> "$GITHUB_OUTPUT"
+          echo "Using workspace=$WS scheme=$SCHEME"
+
+      - name: Archive (unsigned, Release)
+        working-directory: ios
+        run: |
+          set -eo pipefail
+          xcodebuild \
+            -workspace "${{ steps.xc.outputs.workspace }}" \
+            -scheme "${{ steps.xc.outputs.scheme }}" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/App.xcarchive" \
+            archive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            DEVELOPMENT_TEAM="" \
+            | xcpretty || true
+
+      - name: Package .ipa from archive
+        working-directory: ios
+        run: |
+          set -e
+          APP=$(ls -d build/App.xcarchive/Products/Applications/*.app | head -n1)
+          echo "App bundle: $APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          IPA="$GITHUB_WORKSPACE/dist/MyUPES-X-unsigned.ipa"
+          zip -qr "$IPA" Payload
+          echo "Built $IPA"
+          ls -lh "$IPA"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyUPES-X-unsigned-ipa
+          path: dist/*.ipa
+          if-no-files-found: error
+          retention-days: 30
