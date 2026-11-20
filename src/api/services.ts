@@ -128,29 +128,72 @@ export const svc = {
       }));
     }),
 
-  // Endpoints whose exact request/response contract isn't fully confirmed yet —
-  // live-first, demo on failure, so the UI always renders.
-  timetable: () =>
-    liveOr<ClassSlot[]>(demo.demoTimetable, async () => {
+  // Events — confirmed live: POST api/calendareventlist {StudentUniqueId}
+  // -> [{ Name, Type, StartDate, EndDate, SubType, ... }]
+  events: () =>
+    liveOr<CampusEvent[]>(demo.demoEvents, async () => {
       const { studentId } = await ids();
-      const r = await api<any>(EP.timetable, { method: 'POST', body: { StudentUniqueID: studentId } });
-      const arr: any[] = r?.Items ?? (Array.isArray(r) ? r : []);
-      if (!arr.length) return demo.demoTimetable;
-      return arr.map((c, i) => ({
-        id: String(c.Id ?? i),
-        day: (c.Day ?? c.DayName ?? '').slice(0, 3),
-        start: c.StartTime ?? c.FromTime ?? '',
-        end: c.EndTime ?? c.ToTime ?? '',
-        courseCode: c.CourseCode ?? '',
-        courseName: c.CourseName ?? '',
-        faculty: c.FacultyName,
-        room: c.RoomName ?? c.Room,
-        type: c.SessionType ?? 'Lecture',
+      const r = await api<any>(EP.holidayEventList, { method: 'POST', body: { StudentUniqueId: studentId } });
+      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
+      if (!arr.length) return demo.demoEvents;
+      return arr.map((e, i) => ({
+        id: String(e.Id ?? e.EventId ?? i),
+        title: e.Name ?? e.Title ?? 'Event',
+        date: e.StartDate ?? e.Date ?? new Date().toISOString(),
+        type: e.Type ?? e.SubType ?? 'Event',
+        description: e.SubType ?? e.Description,
       }));
     }),
 
-  circulars: () => liveOr<Circular[]>(demo.demoCirculars, async () => demo.demoCirculars),
-  events: () => liveOr<CampusEvent[]>(demo.demoEvents, async () => demo.demoEvents),
+  // Circulars — live: POST communication/api/circular/getlist {StudentUniqueId}
+  circulars: () =>
+    liveOr<Circular[]>(demo.demoCirculars, async () => {
+      const { studentId } = await ids();
+      const r = await api<any>(EP.circularList, { method: 'POST', body: { StudentUniqueId: studentId } });
+      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? r?.data ?? []);
+      if (!arr.length) return demo.demoCirculars;
+      return arr.map((c, i) => ({
+        id: String(c.Id ?? c.CircularId ?? c.CommunicationId ?? i),
+        title: c.Title ?? c.Subject ?? c.CircularName ?? c.Name ?? 'Circular',
+        body: c.Description ?? c.Body ?? c.Content,
+        category: c.CategoryName ?? c.Category ?? c.Type,
+        from: c.CreatedBy ?? c.SenderName ?? c.From ?? c.PublishedBy,
+        date: c.CreatedDate ?? c.PublishDate ?? c.Date ?? new Date().toISOString(),
+        unread: !(c.IsRead ?? c.Read ?? false),
+        consentRequired: !!(c.IsConsentRequired ?? c.ConsentRequired),
+      }));
+    }),
+
+  // Timetable — live endpoint wired: POST api/timetable {ActivityCode, TimeTableContextDetails}
+  // -> slots [{ SlotStartTime, SlotEndTime, SlotDate, ModuleList, TeacherList, ... }].
+  // The context object is student-specific; falls back to demo until it matches.
+  timetable: () =>
+    liveOr<ClassSlot[]>(demo.demoTimetable, async () => {
+      const { studentId } = await ids();
+      const r = await api<any>(EP.timetable, {
+        method: 'POST',
+        body: { ActivityCode: '', TimeTableContextDetails: { StudentUniqueId: studentId } },
+      });
+      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
+      if (!arr.length) return demo.demoTimetable;
+      return arr.map((s, i) => {
+        const mod = s.ModuleList?.[0] ?? {};
+        const day = s.DayofWeekDetails?.DayName ?? (s.SlotDate ? new Date(s.SlotDate).toLocaleDateString('en-US', { weekday: 'short' }) : '');
+        return {
+          id: String(s.Id ?? i),
+          day: String(day).slice(0, 3),
+          start: String(s.SlotStartTime ?? '').slice(0, 5),
+          end: String(s.SlotEndTime ?? '').slice(0, 5),
+          courseCode: mod.ModuleCode ?? mod.Code ?? '',
+          courseName: mod.ModuleName ?? mod.Name ?? 'Class',
+          faculty: s.TeacherList?.[0]?.Name,
+          room: s.FloorPlanDetails?.RoomName ?? s.FloorPlanDetails?.Name,
+          type: s.TimeTableSlotStatusName ?? 'Lecture',
+        };
+      });
+    }),
+
+  // Not available for this account's role (no live endpoint reachable) — demo only.
   placements: () => liveOr<Placement[]>(demo.demoPlacements, async () => demo.demoPlacements),
   serviceRequests: () => liveOr<ServiceRequest[]>(demo.demoServiceRequests, async () => demo.demoServiceRequests),
 };
