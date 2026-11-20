@@ -78,9 +78,19 @@ export default function Login() {
           <Animated.View entering={FadeInDown.delay(120).springify()}>
             <GlassCard pad={20} intensity={60}>
               <Text style={{ fontSize: 20, fontWeight: '800', color: t.text, marginBottom: 4 }}>Welcome back</Text>
-              <Text style={{ fontSize: 13, color: t.textMuted, marginBottom: 18 }}>Sign in with your SAP / Student ID</Text>
+              <Text style={{ fontSize: 13, color: t.textMuted, marginBottom: 18 }}>Sign in with your UPES email</Text>
 
-              <Field icon="person-outline" placeholder="Student ID" value={userId} onChangeText={setUserId} autoCapitalize="none" keyboardType="number-pad" />
+              <Field
+                icon="person-outline"
+                placeholder="UPES email or ID"
+                value={userId}
+                onChangeText={setUserId}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="username"
+                autoComplete="username"
+              />
               <View style={{ height: 12 }} />
               <Field
                 icon="lock-closed-outline"
@@ -88,6 +98,8 @@ export default function Login() {
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!show}
+                textContentType="password"
+                autoComplete="current-password"
                 right={
                   <Press haptic={false} onPress={() => setShow((s) => !s)}>
                     <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={t.textMuted} />

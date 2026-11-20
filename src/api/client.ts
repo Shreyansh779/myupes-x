@@ -105,6 +105,23 @@ async function raw(path: string, init: RequestInit & { timeout?: number } = {}) 
   }
 }
 
+/** Recursively find the first non-empty string value whose key matches `re`. */
+function deepFindStr(obj: any, re: RegExp, depth = 0): string | null {
+  if (!obj || typeof obj !== 'object' || depth > 6) return null;
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (typeof v === 'string' && v && re.test(k)) return v;
+  }
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (v && typeof v === 'object') {
+      const r = deepFindStr(v, re, depth + 1);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+
 /** Native login, exactly like the original app. Throws ApiError on bad creds. */
 export async function login(userId: string, password: string): Promise<void> {
   const res = await raw(EP.token, {
@@ -115,18 +132,16 @@ export async function login(userId: string, password: string): Promise<void> {
       'x-applicationname': 'oneportal',
       'x-requestfrom': 'mobile',
     },
-    body: JSON.stringify({ UserId: userId.replace(/\s/g, ''), Password: password, Captcha: '-' }),
+    body: JSON.stringify({ UserId: userId.trim(), Password: password, Captcha: '-' }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data?.access_token) {
-    throw new ApiError(res.status, data?.Message ?? 'Please enter correct user name & password');
+  // Token may be top-level (access_token) or nested (e.g. Item.access_token / AccessToken).
+  const token = deepFindStr(data, /^access[_]?token$/i) ?? deepFindStr(data, /access.?token/i);
+  const refresh = deepFindStr(data, /^refresh[_]?token$/i) ?? deepFindStr(data, /refresh.?token/i);
+  if (!res.ok || !token) {
+    throw new ApiError(res.status, data?.Message ?? data?.message ?? 'Please check your email / ID and password.');
   }
-  await sessionStore.set({
-    token: data.access_token,
-    refresh: data.refresh_token ?? null,
-    studentId: '',
-    userId: null,
-  });
+  await sessionStore.set({ token, refresh: refresh ?? null, studentId: '', userId: null });
   await bootstrap();
 }
 

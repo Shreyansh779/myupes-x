@@ -28,7 +28,13 @@ export function Press({ style, scaleTo = 0.955, haptic = true, onPressIn, onPres
         s.value = withSpring(1, { damping: 12, stiffness: 260 });
       }}
       onPress={(e) => {
-        if (haptic) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        if (haptic) {
+          try {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          } catch {
+            /* haptics unavailable on some devices — never let it break a tap */
+          }
+        }
         onPress?.(e);
       }}
       style={[anim, style as any]}
