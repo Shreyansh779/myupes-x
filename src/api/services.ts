@@ -30,6 +30,22 @@ async function ids() {
 
 const num = (v: any): number => (typeof v === 'number' ? v : Number(v) || 0);
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Format a date as dd-MMM-yyyy (e.g. 21-Nov-2026) — the API's expected format. */
+const fmtDate = (d: Date) =>
+  `${String(d.getDate()).padStart(2, '0')}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
+
+/** "11:00 AM" / "03:05 PM" -> "11:00" / "15:05" (24h, for display + correct sort). */
+function to24h(s: any): string {
+  const m = String(s ?? '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!m) return String(s ?? '').slice(0, 5);
+  let h = Number(m[1]);
+  const ap = m[3]?.toUpperCase();
+  if (ap === 'PM' && h !== 12) h += 12;
+  if (ap === 'AM' && h === 12) h = 0;
+  return `${String(h).padStart(2, '0')}:${m[2]}`;
+}
+
 export const svc = {
   profile: () =>
     liveOr<StudentInfo>(demo.demoStudent, async () => {
@@ -164,30 +180,45 @@ export const svc = {
       }));
     }),
 
-  // Timetable — live endpoint wired: POST api/timetable {ActivityCode, TimeTableContextDetails}
-  // -> slots [{ SlotStartTime, SlotEndTime, SlotDate, ModuleList, TeacherList, ... }].
-  // The context object is student-specific; falls back to demo until it matches.
+  // Timetable — confirmed live: POST api/timetable
+  //   { ActivityCode:"studentdashboard",
+  //     TimeTableContextDetails:{ SlotStartDate, SlotEndDate (dd-MMM-yyyy), StudentCode:<GUID> } }
+  //   -> slots [{ SlotDate, SlotStartTime, SlotEndTime, ModuleList, TeacherList, ... }]
   timetable: () =>
     liveOr<ClassSlot[]>(demo.demoTimetable, async () => {
       const { studentId } = await ids();
+      // Current week (Mon → Sun) so the day selector has the whole week.
+      const now = new Date();
+      const monday = new Date(now);
+      monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
       const r = await api<any>(EP.timetable, {
         method: 'POST',
-        body: { ActivityCode: '', TimeTableContextDetails: { StudentUniqueId: studentId } },
+        body: {
+          ActivityCode: 'studentdashboard',
+          TimeTableContextDetails: {
+            SlotStartDate: fmtDate(monday),
+            SlotEndDate: fmtDate(sunday),
+            StudentCode: studentId,
+          },
+        },
       });
       const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
       if (!arr.length) return demo.demoTimetable;
       return arr.map((s, i) => {
         const mod = s.ModuleList?.[0] ?? {};
-        const day = s.DayofWeekDetails?.DayName ?? (s.SlotDate ? new Date(s.SlotDate).toLocaleDateString('en-US', { weekday: 'short' }) : '');
+        const fp = s.FloorPlanDetails ?? {};
+        const dayName = s.DayofWeekDetails?.DayOfWeekName ?? s.DayofWeekDetails?.DayOfWeekShortName ?? '';
         return {
-          id: String(s.Id ?? i),
-          day: String(day).slice(0, 3),
-          start: String(s.SlotStartTime ?? '').slice(0, 5),
-          end: String(s.SlotEndTime ?? '').slice(0, 5),
-          courseCode: mod.ModuleCode ?? mod.Code ?? '',
-          courseName: mod.ModuleName ?? mod.Name ?? 'Class',
+          id: String(s.Id ?? s.TimeTableSlotId ?? i),
+          day: String(dayName).slice(0, 3), // "Monday" -> "Mon"
+          start: to24h(s.SlotStartTime),
+          end: to24h(s.SlotEndTime),
+          courseCode: mod.ModuleCode ?? '',
+          courseName: mod.ModuleName ?? 'Class',
           faculty: s.TeacherList?.[0]?.Name,
-          room: s.FloorPlanDetails?.RoomName ?? s.FloorPlanDetails?.Name,
+          room: fp.VenueName ?? fp.VenueCode,
           type: s.TimeTableSlotStatusName ?? 'Lecture',
         };
       });
