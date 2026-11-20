@@ -53,24 +53,22 @@ use a dev build or the sideloaded IPA for the real thing.
 
 ## Going live (real UPES data)
 
-Tap **Continue with UPES** on the login screen. The app opens the real UPES
-single‑sign‑on page in an in‑app WebView; you log in there (with reCAPTCHA, same
-as the website). Once the portal loads, on‑device JavaScript captures the
-`AccessToken`, your student id, and the gateway headers the API requires, hands
-them to the app, and you land on your real dashboard. **Nothing is pasted and no
-secret is baked into the app** — every credential is read at runtime on your
-device (`src/app/webview-login.tsx`).
+Just log in — enter your **Student ID + password** on the login screen, exactly
+like the official app. **No WebView, no pasted keys, no secrets in the app.** The
+flow was reverse‑engineered from the original and verified against the live server:
 
-The data layer (`src/api/`) then calls the live gateway directly:
+1. `POST sso/api/account/oauth2/token` with headers `x-applicationname: oneportal`,
+   `x-requestfrom: mobile` and body `{UserId, Password, Captcha:"-"}` → access +
+   refresh tokens. (No client_id/secret needed — those are web‑only.)
+2. `connect-portal/api/studentloginbasicinfo` → your student GUID + numeric UserId.
+3. All data calls → `https://myupes-beta.upes.ac.in/apigateway/<path>` with
+   `Authorization: Bearer …`, `x-applicationname: connectportal`,
+   `x-requestfrom: mobile`, `x-studentUniqueId: <GUID>`.
 
-- Base: `https://myupes-beta.upes.ac.in/apigateway/`
-- Headers: `Authorization: Bearer …`, `x-applicationname`, `x-requestfrom`,
-  `x-appsecret`, `x-studentUniqueId`, `Accept`
-- Verified live endpoints mapped to real response shapes: profile
-  (`connect-portal/api/studentloginbasicinfo`), attendance
-  (`student-attendance/studentattendancesummary`), fees
-  (`financeintegrations/api/getstudentschedulepaywithdueamt`), program progress,
-  notifications. Others are live‑first with a demo fallback so the UI always renders.
+Verified live endpoints mapped to real response shapes: profile, attendance
+(`student-attendance/studentattendancesummary`), fees, program progress,
+notifications. The rest are live‑first with a demo fallback so the UI always renders.
+Auth + token refresh live in `src/api/client.ts`.
 
 **Demo mode** ("Explore in demo mode") shows sample data with no login — handy for
 screenshots or trying the UI.

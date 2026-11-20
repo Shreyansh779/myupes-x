@@ -1,19 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BASE_URL, GATEWAY } from './endpoints';
+import { BASE_URL, EP, GATEWAY } from './endpoints';
 
 /**
- * Live session captured from the UPES web login (OAuth2 auth-code) inside the
- * in-app WebView. Every value here is read on-device at runtime — nothing is
- * baked into the app. The gateway requires all of these headers.
+ * Native auth — mirrors the original MyUPES app exactly (no WebView, no secrets):
+ *  login  -> POST sso/api/account/oauth2/token  (x-applicationname: oneportal, x-requestfrom: mobile)
+ *  data   -> apigateway/<path>                   (x-applicationname: connectportal, x-requestfrom: mobile, x-studentUniqueId)
  */
+
 export interface Session {
-  token: string; // AccessToken (Bearer)
-  refresh?: string | null; // RefreshToken
-  studentId: string; // GUID -> x-studentUniqueId + StudentID params
-  userId?: string | null; // numeric UserId -> notifications path
-  appsecret: string; // x-appsecret (app-wide constant, grabbed in WebView)
-  applicationName: string; // x-applicationname (e.g. "connectportal")
-  requestFrom: string; // x-requestfrom (e.g. "web")
+  token: string;
+  refresh: string | null;
+  studentId: string; // GUID
+  userId: string | null; // numeric, for notifications
 }
 
 const K = 'myupesx.session';
@@ -34,6 +32,10 @@ export const sessionStore = {
     cache = s;
     await AsyncStorage.setItem(K, JSON.stringify(s));
   },
+  async patch(p: Partial<Session>) {
+    const s = (await this.get()) ?? ({} as Session);
+    await this.set({ ...s, ...p });
+  },
   async clear() {
     cache = null;
     await AsyncStorage.removeItem(K);
@@ -46,19 +48,7 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_TIMEOUT = 20000;
-
-function authHeaders(s: Session): Record<string, string> {
-  return {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${s.token}`,
-    'x-applicationname': s.applicationName,
-    'x-requestfrom': s.requestFrom,
-    'x-appsecret': s.appsecret,
-    'x-studentUniqueId': s.studentId,
-  };
-}
+const TIMEOUT = 20000;
 
 function withTimeout(ms: number) {
   const ctl = new AbortController();
@@ -66,22 +56,35 @@ function withTimeout(ms: number) {
   return { signal: ctl.signal, done: () => clearTimeout(t) };
 }
 
-/** Call a gateway endpoint (prefixes BASE + apigateway/). */
+async function dataHeaders(): Promise<Record<string, string>> {
+  const s = await sessionStore.get();
+  const h: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    'x-applicationname': 'connectportal',
+    'x-requestfrom': 'mobile',
+  };
+  if (s?.token) h.Authorization = `Bearer ${s.token}`;
+  if (s?.studentId) h['x-studentUniqueId'] = s.studentId;
+  return h;
+}
+
+/** Call a gateway endpoint (BASE + apigateway/ + path), with one refresh retry on 401. */
 export async function api<T>(
   path: string,
-  opts: { method?: string; body?: unknown; timeout?: number } = {},
+  opts: { method?: string; body?: unknown; timeout?: number; retry?: boolean } = {},
 ): Promise<T> {
-  const s = await sessionStore.get();
-  if (!s) throw new ApiError(401, 'No session');
-  const url = BASE_URL + GATEWAY + path;
-  const t = withTimeout(opts.timeout ?? DEFAULT_TIMEOUT);
+  const t = withTimeout(opts.timeout ?? TIMEOUT);
   try {
-    const res = await fetch(url, {
+    const res = await fetch(BASE_URL + GATEWAY + path, {
       method: opts.method ?? 'GET',
-      headers: authHeaders(s),
+      headers: await dataHeaders(),
       body: opts.body != null ? JSON.stringify(opts.body) : undefined,
       signal: t.signal,
     });
+    if (res.status === 401 && opts.retry !== false && (await tryRefresh())) {
+      return api<T>(path, { ...opts, retry: false });
+    }
     if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status} on ${path}`);
     const text = await res.text();
     return (text ? JSON.parse(text) : null) as T;
@@ -90,14 +93,108 @@ export async function api<T>(
   }
 }
 
+// --- Auth ---
+
+async function raw(path: string, init: RequestInit & { timeout?: number } = {}) {
+  const { timeout = TIMEOUT, ...rest } = init;
+  const t = withTimeout(timeout);
+  try {
+    return await fetch(BASE_URL + path, { ...rest, signal: t.signal });
+  } finally {
+    t.done();
+  }
+}
+
+/** Native login, exactly like the original app. Throws ApiError on bad creds. */
+export async function login(userId: string, password: string): Promise<void> {
+  const res = await raw(EP.token, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'x-applicationname': 'oneportal',
+      'x-requestfrom': 'mobile',
+    },
+    body: JSON.stringify({ UserId: userId.replace(/\s/g, ''), Password: password, Captcha: '-' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.access_token) {
+    throw new ApiError(res.status, data?.Message ?? 'Please enter correct user name & password');
+  }
+  await sessionStore.set({
+    token: data.access_token,
+    refresh: data.refresh_token ?? null,
+    studentId: '',
+    userId: null,
+  });
+  await bootstrap();
+}
+
+/** After login, fetch the student's GUID + numeric UserId and store them. */
+async function bootstrap(): Promise<void> {
+  try {
+    const r = await api<any>(EP.studentLoginBasicInfo, { retry: false });
+    const it = r?.Items?.[0] ?? r?.Item;
+    if (it) {
+      await sessionStore.patch({
+        studentId: String(it.StudentId ?? it.GlobalId ?? ''),
+        userId: it.UserId != null ? String(it.UserId) : null,
+      });
+    }
+  } catch {
+    /* non-fatal; screens still render with demo fallback */
+  }
+}
+
+async function tryRefresh(): Promise<boolean> {
+  const s = await sessionStore.get();
+  if (!s?.refresh) return false;
+  try {
+    const res = await raw(EP.refreshToken, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-applicationname': 'oneportal',
+        'x-requestfrom': 'mobile',
+      },
+      body: JSON.stringify({ refresh_token: s.refresh }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (!data?.access_token) return false;
+    await sessionStore.patch({ token: data.access_token, refresh: data.refresh_token ?? s.refresh });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function forgotPassword(userId: string): Promise<void> {
+  await raw(EP.forgotPassword, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-applicationname': 'oneportal', 'x-requestfrom': 'mobile' },
+    body: JSON.stringify({ UserId: userId }),
+  }).catch(() => {});
+}
+
 export async function hasSession(): Promise<boolean> {
-  return !!(await sessionStore.get());
+  return !!(await sessionStore.get())?.token;
 }
 
 export async function logout() {
+  const s = await sessionStore.get();
+  if (s?.refresh) {
+    await raw(EP.logout, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${s.token}`,
+        'x-applicationname': 'oneportal',
+        'x-requestfrom': 'mobile',
+      },
+      body: JSON.stringify({ refresh_token: s.refresh }),
+      timeout: 5000,
+    }).catch(() => {});
+  }
   await sessionStore.clear();
 }
-
-// Values the WebView captures from the logged-in portal.
-export const LOGIN_URL = `${BASE_URL}oneportal/app/auth/login`;
-export const DASHBOARD_HINT = 'connectportal/user/student';

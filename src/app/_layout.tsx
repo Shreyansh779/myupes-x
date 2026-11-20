@@ -15,7 +15,6 @@ export default function RootLayout() {
           <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: 'transparent' } }}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="login" options={{ animation: 'fade' }} />
-            <Stack.Screen name="webview-login" options={{ presentation: 'card' }} />
             <Stack.Screen name="circular/[id]" options={{ presentation: 'card' }} />
           </Stack>
         </AuthProvider>
