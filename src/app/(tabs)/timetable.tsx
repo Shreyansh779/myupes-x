@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { demoDays } from '../../api/demo';
 import { svc } from '../../api/services';
+
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 import type { ClassSlot } from '../../api/types';
 import { EmptyState } from '../../components/common';
 import { Press } from '../../components/Press';
@@ -18,7 +19,7 @@ export default function Timetable() {
   const insets = useSafeAreaInsets();
   const { data, loading, refreshing, refresh } = useAsync(() => svc.timetable());
   const todayShort = new Date().toLocaleDateString('en-US', { weekday: 'short' });
-  const [day, setDay] = useState(demoDays.includes(todayShort) ? todayShort : 'Mon');
+  const [day, setDay] = useState(DAYS.includes(todayShort) ? todayShort : 'Mon');
 
   const slots = (data ?? []).filter((c) => c.day === day).sort((a, b) => a.start.localeCompare(b.start));
 
@@ -29,7 +30,7 @@ export default function Timetable() {
         <Text style={{ color: t.textMuted, fontWeight: '600', marginBottom: 14 }}>Your weekly schedule</Text>
         {/* day selector */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingBottom: 4 }}>
-          {demoDays.map((d) => {
+          {DAYS.map((d) => {
             const active = d === day;
             return (
               <Press key={d} onPress={() => setDay(d)}>

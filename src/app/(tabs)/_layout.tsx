@@ -51,8 +51,8 @@ function SolidTabBar({ state, navigation }: any) {
             icon={meta.icon}
             focused={focused}
             onPress={() => {
-              const ev = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-              if (!focused && !ev.defaultPrevented) navigation.navigate(route.name);
+              const ev = navigation?.emit?.({ type: 'tabPress', target: route.key, canPreventDefault: true });
+              if (!focused && !ev?.defaultPrevented) navigation?.navigate?.(route.name);
             }}
           />
         );

@@ -1,4 +1,3 @@
-import * as Haptics from 'expo-haptics';
 import { Pressable, type PressableProps, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -11,11 +10,12 @@ const AP = Animated.createAnimatedComponent(Pressable);
 type Props = PressableProps & {
   style?: ViewStyle | ViewStyle[];
   scaleTo?: number;
+  /** kept for call-site compatibility; haptics were removed (native crash source) */
   haptic?: boolean;
 };
 
 /** A pressable that springs down on touch — the base feel for the whole app. */
-export function Press({ style, scaleTo = 0.955, haptic = true, onPressIn, onPress, ...rest }: Props) {
+export function Press({ style, scaleTo = 0.955, haptic: _haptic, onPressIn, ...rest }: Props) {
   const s = useSharedValue(1);
   const anim = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
   return (
@@ -26,16 +26,6 @@ export function Press({ style, scaleTo = 0.955, haptic = true, onPressIn, onPres
       }}
       onPressOut={() => {
         s.value = withSpring(1, { damping: 12, stiffness: 260 });
-      }}
-      onPress={(e) => {
-        if (haptic) {
-          try {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          } catch {
-            /* haptics unavailable on some devices — never let it break a tap */
-          }
-        }
-        onPress?.(e);
       }}
       style={[anim, style as any]}
       {...rest}

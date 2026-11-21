@@ -22,7 +22,7 @@ import { gradients, radius, useTheme } from '../theme';
 export default function Login() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { signIn, enterDemo } = useAuth();
+  const { signIn } = useAuth();
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
@@ -118,11 +118,7 @@ export default function Login() {
           </Animated.View>
 
           <Animated.View entering={FadeInDown.delay(220).springify()} style={{ marginTop: 18, alignItems: 'center' }}>
-            <Press onPress={() => { enterDemo(); router.replace('/(tabs)'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10 }}>
-              <Ionicons name="sparkles" size={16} color={t.text} />
-              <Text style={{ color: t.text, fontWeight: '700' }}>Explore in demo mode</Text>
-            </Press>
-            <Text style={{ color: t.textFaint, fontSize: 11, textAlign: 'center', marginTop: 6, maxWidth: 300 }}>
+            <Text style={{ color: t.textFaint, fontSize: 11, textAlign: 'center', maxWidth: 300 }}>
               Unofficial student client · myupes-beta.upes.ac.in
             </Text>
           </Animated.View>

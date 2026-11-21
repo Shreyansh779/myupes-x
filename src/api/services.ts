@@ -1,5 +1,4 @@
 import { api, sessionStore } from './client';
-import * as demo from './demo';
 import { EP } from './endpoints';
 import type {
   AppNotification,
@@ -9,7 +8,7 @@ import type {
   StudentInfo,
 } from './types';
 
-/** Run a live call; on any failure (incl. demo mode = no session) use demo data. */
+/** Run a live call; on failure return the empty fallback (no fake data). */
 async function liveOr<T>(fallback: T, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -24,18 +23,15 @@ async function ids() {
 }
 
 const num = (v: any): number => (typeof v === 'number' ? v : Number(v) || 0);
-/** First numeric value among candidate keys on an object. */
 const pick = (o: any, keys: string[]): number => {
   for (const k of keys) if (o?.[k] != null && !Number.isNaN(Number(o[k]))) return Number(o[k]);
   return 0;
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** dd-MMM-yyyy (e.g. 21-Nov-2026). */
 const fmtDate = (d: Date) =>
   `${String(d.getDate()).padStart(2, '0')}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
 
-/** "11:00 AM" / "03:05 PM" -> "11:00" / "15:05". */
 function to24h(s: any): string {
   const m = String(s ?? '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
   if (!m) return String(s ?? '').slice(0, 5);
@@ -46,16 +42,24 @@ function to24h(s: any): string {
   return `${String(h).padStart(2, '0')}:${m[2]}`;
 }
 
+const EMPTY_STUDENT: StudentInfo = {
+  studentId: '',
+  name: '',
+  enrollmentNo: '',
+  program: '',
+  photoUrl: null,
+};
+
 export const svc = {
   profile: () =>
-    liveOr<StudentInfo>(demo.demoStudent, async () => {
+    liveOr<StudentInfo>(EMPTY_STUDENT, async () => {
       const r = await api<any>(EP.studentLoginBasicInfo);
       const it = r?.Items?.[0] ?? r?.Item ?? r;
-      if (!it) return demo.demoStudent;
+      if (!it) return EMPTY_STUDENT;
       const name = [it.FirstName, it.MiddleName, it.LastName].filter(Boolean).join(' ').trim();
       return {
         studentId: String(it.StudentId ?? it.GlobalId ?? ''),
-        name: name || demo.demoStudent.name,
+        name,
         enrollmentNo: it.ApplicationNo ?? it.GlobalId ?? '',
         program: it.CourseCodeName ?? it.CourseFamilyName ?? it.MajorName ?? '',
         school: it.DepartmentName ?? it.FacultyName,
@@ -67,11 +71,8 @@ export const svc = {
       };
     }),
 
-  // Attendance — POST student-attendance/studentattendancesummary {StudentUniqueID}
-  //   -> { AttendanceInfo:[{CourseName, CohortCode, AttendanceDetails[], ...}],
-  //        AttendanceSummary:{ TotalPresentPercentage, ... } }
   attendance: () =>
-    liveOr<AttendanceSummary>(demo.demoAttendance, async () => {
+    liveOr<AttendanceSummary>({ overallPercent: 0, courses: [] }, async () => {
       const { studentId } = await ids();
       const r = await api<any>(EP.studentAttendanceSummary, {
         method: 'POST',
@@ -83,8 +84,6 @@ export const svc = {
         'TotalPresentPercentageTermWise',
         'PresentPercentage',
       ]);
-      // Each course's attendance is derived from its per-session list
-      // (AttendanceDetails[].AttendanceStatus = PRESENT / ABSENT / CONDONED / ...).
       const PRESENT = new Set(['PRESENT', 'CONDONED', 'PRESENT CONDONED', 'DUTY LEAVE']);
       const SKIP = new Set(['', 'NA', 'N/A', 'NOT CONDUCTED', 'NOTCONDUCTED', 'UPCOMING', 'CANCELLED']);
       const courses = info.map((c) => {
@@ -102,16 +101,11 @@ export const svc = {
           percent: Math.round(percent),
         };
       });
-      return {
-        overallPercent: Math.round(overall),
-        courses: courses.length ? courses : demo.demoAttendance.courses,
-      };
+      return { overallPercent: Math.round(overall), courses };
     }),
 
-  // Timetable — POST api/timetable { ActivityCode:"studentdashboard",
-  //   TimeTableContextDetails:{ SlotStartDate, SlotEndDate (dd-MMM-yyyy), StudentCode } }
   timetable: () =>
-    liveOr<ClassSlot[]>(demo.demoTimetable, async () => {
+    liveOr<ClassSlot[]>([], async () => {
       const { studentId } = await ids();
       const now = new Date();
       const monday = new Date(now);
@@ -130,7 +124,6 @@ export const svc = {
         },
       });
       const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
-      if (!arr.length) return demo.demoTimetable;
       return arr.map((s, i) => {
         const mod = s.ModuleList?.[0] ?? {};
         const fp = s.FloorPlanDetails ?? {};
@@ -149,13 +142,11 @@ export const svc = {
       });
     }),
 
-  // Events — POST api/calendareventlist {StudentUniqueId} -> [{Name, Type, StartDate, EndDate}]
   events: () =>
-    liveOr<CampusEvent[]>(demo.demoEvents, async () => {
+    liveOr<CampusEvent[]>([], async () => {
       const { studentId } = await ids();
       const r = await api<any>(EP.holidayEventList, { method: 'POST', body: { StudentUniqueId: studentId } });
       const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
-      if (!arr.length) return demo.demoEvents;
       return arr.map((e, i) => ({
         id: String(e.Id ?? e.EventId ?? i),
         title: e.Name ?? e.Title ?? 'Event',
@@ -166,11 +157,10 @@ export const svc = {
     }),
 
   notifications: () =>
-    liveOr<AppNotification[]>(demo.demoNotifications, async () => {
+    liveOr<AppNotification[]>([], async () => {
       const { userId } = await ids();
       const r = await api<any>(`${EP.notifications}${encodeURIComponent(userId)}/30/0`);
       const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? r?.data ?? []);
-      if (!arr.length) return demo.demoNotifications;
       return arr.map((n, i) => ({
         id: String(n.Id ?? n.NotificationId ?? i),
         title: n.Title ?? n.Message ?? n.Subject ?? 'Notification',

@@ -23,7 +23,7 @@ const ROWS: { icon: keyof typeof Ionicons.glyphMap; label: string; route?: strin
 export default function Profile() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { signOut, demoMode } = useAuth();
+  const { signOut } = useAuth();
   const { data: s } = useAsync(() => svc.profile());
 
   const onSignOut = () =>
@@ -61,12 +61,6 @@ export default function Profile() {
           )}
         </LinearGradient>
 
-        {demoMode && (
-          <View style={{ marginHorizontal: 18, marginTop: 14, backgroundColor: t.tint + '18', borderRadius: radius.md, padding: 12, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-            <Ionicons name="sparkles" size={16} color={t.tint} />
-            <Text style={{ color: t.tint, fontWeight: '700', fontSize: 13, flex: 1 }}>Demo mode — showing sample data</Text>
-          </View>
-        )}
 
         <View style={{ paddingHorizontal: 18, marginTop: 18 }}>
           <View style={{ backgroundColor: t.cardSolid, borderRadius: radius.lg, borderWidth: 1, borderColor: t.outline, overflow: 'hidden' }}>

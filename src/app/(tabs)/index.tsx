@@ -4,7 +4,6 @@ import { router } from 'expo-router';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { demoQuickLinks } from '../../api/demo';
 import { svc } from '../../api/services';
 import { GlassCard } from '../../components/GlassCard';
 import { SectionTitle } from '../../components/common';
@@ -17,6 +16,13 @@ import { gradients, radius, useTheme } from '../../theme';
 const GRAD_MAP: Record<string, keyof typeof gradients> = {
   mint: 'mint', ocean: 'ocean', amber: 'amber', violet: 'violet', sunset: 'sunset', brand: 'brand',
 };
+
+const QUICK_LINKS = [
+  { key: 'attendance', label: 'Attendance', icon: 'checkmark-done-circle', grad: 'mint', route: '/attendance' },
+  { key: 'timetable', label: 'Timetable', icon: 'calendar', grad: 'brand', route: '/timetable' },
+  { key: 'events', label: 'Events', icon: 'sparkles', grad: 'sunset', route: '/calendar' },
+  { key: 'notifications', label: 'Alerts', icon: 'notifications', grad: 'amber', route: '/notifications' },
+] as const;
 
 export default function Home() {
   const t = useTheme();
@@ -96,7 +102,7 @@ export default function Home() {
         <View style={{ marginTop: 26 }}>
           <SectionTitle title="Quick access" />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-            {demoQuickLinks.map((q, i) => (
+            {QUICK_LINKS.map((q, i) => (
               <Animated.View key={q.key} entering={FadeInDown.delay(60 + i * 40).springify()} style={{ width: '22%' }}>
                 <Press onPress={() => router.push(q.route as any)} style={{ alignItems: 'center', gap: 7 }}>
                   <LinearGradient colors={gradients[GRAD_MAP[q.grad] ?? 'brand']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
