@@ -83,26 +83,22 @@ export const svc = {
         'TotalPresentPercentageTermWise',
         'PresentPercentage',
       ]);
+      // Each course's attendance is derived from its per-session list
+      // (AttendanceDetails[].AttendanceStatus = PRESENT / ABSENT / CONDONED / ...).
+      const PRESENT = new Set(['PRESENT', 'CONDONED', 'PRESENT CONDONED', 'DUTY LEAVE']);
+      const SKIP = new Set(['', 'NA', 'N/A', 'NOT CONDUCTED', 'NOTCONDUCTED', 'UPCOMING', 'CANCELLED']);
       const courses = info.map((c) => {
-        // present/total/percent can live on the course row or aggregated in AttendanceDetails
-        const agg = Array.isArray(c.AttendanceDetails)
-          ? c.AttendanceDetails.reduce(
-              (a: any, d: any) => ({
-                p: a.p + pick(d, ['PresentCount', 'TotalPresent', 'Present', 'AttendedSession', 'AttendedCount']),
-                t: a.t + pick(d, ['TotalSession', 'TotalSessionCount', 'ConductedSession', 'TotalClasses', 'Total']),
-              }),
-              { p: 0, t: 0 },
-            )
-          : { p: 0, t: 0 };
-        let present = pick(c, ['TotalPresent', 'PresentCount', 'Present', 'AttendedSession', 'AttendedCount']) || agg.p;
-        let total = pick(c, ['TotalSession', 'TotalSessionCount', 'ConductedSession', 'TotalClasses', 'Total']) || agg.t;
-        let percent = pick(c, ['PresentPercentage', 'AttendancePercentage', 'Percentage']);
-        if (!percent && total) percent = (present / total) * 100;
+        const dets: any[] = Array.isArray(c.AttendanceDetails) ? c.AttendanceDetails : [];
+        const statuses = dets.map((d) => String(d.AttendanceStatus ?? '').trim().toUpperCase());
+        const counted = statuses.filter((s) => !SKIP.has(s));
+        const total = counted.length;
+        const present = counted.filter((s) => PRESENT.has(s)).length;
+        const percent = total ? (present / total) * 100 : 0;
         return {
-          courseCode: String(c.CohortCode ?? c.CourseCode ?? c.CourseId ?? ''),
+          courseCode: String(c.CohortCode || c.CourseId || ''),
           courseName: c.CourseName ?? c.ModuleName ?? '',
-          present: Math.round(present),
-          total: Math.round(total),
+          present,
+          total,
           percent: Math.round(percent),
         };
       });
