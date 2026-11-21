@@ -45,6 +45,30 @@ jobs:
       - name: Install JS dependencies
         run: npm ci || npm install
 
+      # Compiler cache: keys on file CONTENT, so it hits even when RN regenerates
+      # sources (unlike Xcode's mtime-based incremental). Unique key per run so the
+      # (additive) cache always saves; restore-keys reuse the newest.
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ${{ runner.os }}-ccache-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-
+
+      - name: Setup ccache
+        run: |
+          brew list ccache >/dev/null 2>&1 || brew install ccache
+          mkdir -p "$HOME/ccache-bin"
+          printf '#!/bin/sh\nexec ccache clang "$@"\n' > "$HOME/ccache-bin/clang"
+          printf '#!/bin/sh\nexec ccache clang++ "$@"\n' > "$HOME/ccache-bin/clang++"
+          chmod +x "$HOME/ccache-bin/clang" "$HOME/ccache-bin/clang++"
+          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          export CCACHE_DIR="$HOME/.ccache"
+          ccache --set-config=max_size=3G
+          ccache --set-config=sloppiness=clang_index_store,file_stat_matches,include_file_ctime,include_file_mtime,ivfsoverlay,pch_defines,modules,system_headers,time_macros
+          ccache --zero-stats
+
       # Cache the whole generated native project + Pods + SPM + DerivedData.
       # On an EXACT hit we skip prebuild AND pod install and reuse DerivedData,
       # so only changed files recompile (actions/cache preserves mtimes) -> fast.
@@ -99,10 +123,17 @@ jobs:
             -derivedDataPath "$PWD/build" \
             ONLY_ACTIVE_ARCH=NO \
             build \
+            CC="$HOME/ccache-bin/clang" \
+            CPLUSPLUS="$HOME/ccache-bin/clang++" \
+            LD="$HOME/ccache-bin/clang" \
+            LDPLUSPLUS="$HOME/ccache-bin/clang++" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CLANG_USE_RESPONSE_FILE=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             DEVELOPMENT_TEAM=""
+          echo "::group::ccache stats"; ccache -s; echo "::endgroup::"
 
       - name: Package .ipa
         working-directory: ios
