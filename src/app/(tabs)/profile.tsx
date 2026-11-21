@@ -13,11 +13,10 @@ import { useAsync } from '../../hooks/useAsync';
 import { gradients, radius, useTheme } from '../../theme';
 
 const ROWS: { icon: keyof typeof Ionicons.glyphMap; label: string; route?: string; color: string }[] = [
-  { icon: 'school', label: 'Program progress', route: '/progress', color: gradients.violet[0] },
-  { icon: 'briefcase', label: 'Placements', route: '/placements', color: gradients.ocean[0] },
-  { icon: 'help-buoy', label: 'Service requests', route: '/service-requests', color: gradients.mint[0] },
-  { icon: 'calendar', label: 'Academic calendar', route: '/calendar', color: gradients.amber[0] },
-  { icon: 'document-text', label: 'Documents & receipts', color: gradients.sunset[0] },
+  { icon: 'checkmark-done-circle', label: 'Attendance', route: '/attendance', color: gradients.mint[0] },
+  { icon: 'calendar', label: 'Time table', route: '/timetable', color: gradients.brand[0] },
+  { icon: 'sparkles', label: 'Events & holidays', route: '/calendar', color: gradients.sunset[0] },
+  { icon: 'notifications', label: 'Notifications', route: '/notifications', color: gradients.amber[0] },
   { icon: 'settings', label: 'Settings', color: '#8A8F9C' },
 ];
 

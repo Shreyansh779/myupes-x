@@ -5,12 +5,7 @@ import type {
   AppNotification,
   AttendanceSummary,
   CampusEvent,
-  Circular,
   ClassSlot,
-  CourseProgress,
-  FeeSummary,
-  Placement,
-  ServiceRequest,
   StudentInfo,
 } from './types';
 
@@ -29,13 +24,18 @@ async function ids() {
 }
 
 const num = (v: any): number => (typeof v === 'number' ? v : Number(v) || 0);
+/** First numeric value among candidate keys on an object. */
+const pick = (o: any, keys: string[]): number => {
+  for (const k of keys) if (o?.[k] != null && !Number.isNaN(Number(o[k]))) return Number(o[k]);
+  return 0;
+};
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** Format a date as dd-MMM-yyyy (e.g. 21-Nov-2026) — the API's expected format. */
+/** dd-MMM-yyyy (e.g. 21-Nov-2026). */
 const fmtDate = (d: Date) =>
   `${String(d.getDate()).padStart(2, '0')}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
 
-/** "11:00 AM" / "03:05 PM" -> "11:00" / "15:05" (24h, for display + correct sort). */
+/** "11:00 AM" / "03:05 PM" -> "11:00" / "15:05". */
 function to24h(s: any): string {
   const m = String(s ?? '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
   if (!m) return String(s ?? '').slice(0, 5);
@@ -67,6 +67,9 @@ export const svc = {
       };
     }),
 
+  // Attendance — POST student-attendance/studentattendancesummary {StudentUniqueID}
+  //   -> { AttendanceInfo:[{CourseName, CohortCode, AttendanceDetails[], ...}],
+  //        AttendanceSummary:{ TotalPresentPercentage, ... } }
   attendance: () =>
     liveOr<AttendanceSummary>(demo.demoAttendance, async () => {
       const { studentId } = await ids();
@@ -75,119 +78,45 @@ export const svc = {
         body: { StudentUniqueID: studentId },
       });
       const info: any[] = r?.AttendanceInfo ?? [];
-      const overall = num(r?.AttendanceSummary?.TotalPresentPercentage);
+      const overall = pick(r?.AttendanceSummary ?? {}, [
+        'TotalPresentPercentage',
+        'TotalPresentPercentageTermWise',
+        'PresentPercentage',
+      ]);
       const courses = info.map((c) => {
-        const present = num(c.TotalPresent ?? c.PresentCount ?? c.AttendedSession);
-        const total = num(c.TotalSession ?? c.TotalSessionCount ?? c.ConductedSession);
-        const percent = num(c.PresentPercentage ?? (total ? (present / total) * 100 : 0));
+        // present/total/percent can live on the course row or aggregated in AttendanceDetails
+        const agg = Array.isArray(c.AttendanceDetails)
+          ? c.AttendanceDetails.reduce(
+              (a: any, d: any) => ({
+                p: a.p + pick(d, ['PresentCount', 'TotalPresent', 'Present', 'AttendedSession', 'AttendedCount']),
+                t: a.t + pick(d, ['TotalSession', 'TotalSessionCount', 'ConductedSession', 'TotalClasses', 'Total']),
+              }),
+              { p: 0, t: 0 },
+            )
+          : { p: 0, t: 0 };
+        let present = pick(c, ['TotalPresent', 'PresentCount', 'Present', 'AttendedSession', 'AttendedCount']) || agg.p;
+        let total = pick(c, ['TotalSession', 'TotalSessionCount', 'ConductedSession', 'TotalClasses', 'Total']) || agg.t;
+        let percent = pick(c, ['PresentPercentage', 'AttendancePercentage', 'Percentage']);
+        if (!percent && total) percent = (present / total) * 100;
         return {
           courseCode: String(c.CohortCode ?? c.CourseCode ?? c.CourseId ?? ''),
-          courseName: c.CourseName ?? '',
-          present,
-          total,
+          courseName: c.CourseName ?? c.ModuleName ?? '',
+          present: Math.round(present),
+          total: Math.round(total),
           percent: Math.round(percent),
         };
       });
-      return { overallPercent: Math.round(overall), courses: courses.length ? courses : demo.demoAttendance.courses };
-    }),
-
-  fees: () =>
-    liveOr<FeeSummary>(demo.demoFees, async () => {
-      const { studentId } = await ids();
-      const r = await api<any>(`${EP.duePayments}?StudentID=${encodeURIComponent(studentId)}`);
-      const item = r?.Item ?? r;
-      const dueTotal = num(item?.OutstandingAmount);
-      const schedule: any[] = item?.StudentSchedulePayment ?? [];
-      const dues = schedule.map((p, i) => ({
-        id: String(p.Id ?? p.ScheduleId ?? i),
-        head: p.FeeHeadName ?? p.ScheduleName ?? p.Particulars ?? 'Fee',
-        amount: num(p.DueAmount ?? p.Amount ?? p.PayableAmount),
-        dueDate: p.DueDate,
-        paid: false,
-      }));
       return {
-        totalDue: dueTotal,
-        currency: '₹',
-        dues: dues.length ? dues : demo.demoFees.dues,
-        history: demo.demoFees.history,
+        overallPercent: Math.round(overall),
+        courses: courses.length ? courses : demo.demoAttendance.courses,
       };
     }),
 
-  notifications: () =>
-    liveOr<AppNotification[]>(demo.demoNotifications, async () => {
-      const { userId } = await ids();
-      const r = await api<any>(`${EP.notifications}${encodeURIComponent(userId)}/30/0`);
-      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? r?.data ?? []);
-      if (!arr.length) return demo.demoNotifications;
-      return arr.map((n, i) => ({
-        id: String(n.Id ?? n.NotificationId ?? i),
-        title: n.Title ?? n.Message ?? n.Subject ?? 'Notification',
-        body: n.Description ?? n.Body,
-        date: n.CreatedDate ?? n.Date ?? new Date().toISOString(),
-        read: !!(n.IsRead ?? n.Read),
-        icon: 'notifications',
-      }));
-    }),
-
-  progress: () =>
-    liveOr<CourseProgress[]>(demo.demoProgress, async () => {
-      const { studentId } = await ids();
-      const r = await api<any>(`${EP.programProgress}${encodeURIComponent(studentId)}`);
-      const arr: any[] = r?.Items ?? r?.Item ?? (Array.isArray(r) ? r : []);
-      if (!arr.length) return demo.demoProgress;
-      return arr.map((c) => ({
-        courseCode: c.CourseCode ?? '',
-        courseName: c.CourseName ?? '',
-        credits: num(c.Credits ?? c.Credit),
-        grade: c.Grade,
-        status: c.Status ?? (c.Grade ? 'Completed' : 'Ongoing'),
-      }));
-    }),
-
-  // Events — confirmed live: POST api/calendareventlist {StudentUniqueId}
-  // -> [{ Name, Type, StartDate, EndDate, SubType, ... }]
-  events: () =>
-    liveOr<CampusEvent[]>(demo.demoEvents, async () => {
-      const { studentId } = await ids();
-      const r = await api<any>(EP.holidayEventList, { method: 'POST', body: { StudentUniqueId: studentId } });
-      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
-      if (!arr.length) return demo.demoEvents;
-      return arr.map((e, i) => ({
-        id: String(e.Id ?? e.EventId ?? i),
-        title: e.Name ?? e.Title ?? 'Event',
-        date: e.StartDate ?? e.Date ?? new Date().toISOString(),
-        type: e.Type ?? e.SubType ?? 'Event',
-        description: e.SubType ?? e.Description,
-      }));
-    }),
-
-  // Circulars — live: POST communication/api/circular/getlist {StudentUniqueId}
-  circulars: () =>
-    liveOr<Circular[]>(demo.demoCirculars, async () => {
-      const { studentId } = await ids();
-      const r = await api<any>(EP.circularList, { method: 'POST', body: { StudentUniqueId: studentId } });
-      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? r?.data ?? []);
-      if (!arr.length) return demo.demoCirculars;
-      return arr.map((c, i) => ({
-        id: String(c.Id ?? c.CircularId ?? c.CommunicationId ?? i),
-        title: c.Title ?? c.Subject ?? c.CircularName ?? c.Name ?? 'Circular',
-        body: c.Description ?? c.Body ?? c.Content,
-        category: c.CategoryName ?? c.Category ?? c.Type,
-        from: c.CreatedBy ?? c.SenderName ?? c.From ?? c.PublishedBy,
-        date: c.CreatedDate ?? c.PublishDate ?? c.Date ?? new Date().toISOString(),
-        unread: !(c.IsRead ?? c.Read ?? false),
-        consentRequired: !!(c.IsConsentRequired ?? c.ConsentRequired),
-      }));
-    }),
-
-  // Timetable — confirmed live: POST api/timetable
-  //   { ActivityCode:"studentdashboard",
-  //     TimeTableContextDetails:{ SlotStartDate, SlotEndDate (dd-MMM-yyyy), StudentCode:<GUID> } }
-  //   -> slots [{ SlotDate, SlotStartTime, SlotEndTime, ModuleList, TeacherList, ... }]
+  // Timetable — POST api/timetable { ActivityCode:"studentdashboard",
+  //   TimeTableContextDetails:{ SlotStartDate, SlotEndDate (dd-MMM-yyyy), StudentCode } }
   timetable: () =>
     liveOr<ClassSlot[]>(demo.demoTimetable, async () => {
       const { studentId } = await ids();
-      // Current week (Mon → Sun) so the day selector has the whole week.
       const now = new Date();
       const monday = new Date(now);
       monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
@@ -212,7 +141,7 @@ export const svc = {
         const dayName = s.DayofWeekDetails?.DayOfWeekName ?? s.DayofWeekDetails?.DayOfWeekShortName ?? '';
         return {
           id: String(s.Id ?? s.TimeTableSlotId ?? i),
-          day: String(dayName).slice(0, 3), // "Monday" -> "Mon"
+          day: String(dayName).slice(0, 3),
           start: to24h(s.SlotStartTime),
           end: to24h(s.SlotEndTime),
           courseCode: mod.ModuleCode ?? '',
@@ -224,7 +153,35 @@ export const svc = {
       });
     }),
 
-  // Not available for this account's role (no live endpoint reachable) — demo only.
-  placements: () => liveOr<Placement[]>(demo.demoPlacements, async () => demo.demoPlacements),
-  serviceRequests: () => liveOr<ServiceRequest[]>(demo.demoServiceRequests, async () => demo.demoServiceRequests),
+  // Events — POST api/calendareventlist {StudentUniqueId} -> [{Name, Type, StartDate, EndDate}]
+  events: () =>
+    liveOr<CampusEvent[]>(demo.demoEvents, async () => {
+      const { studentId } = await ids();
+      const r = await api<any>(EP.holidayEventList, { method: 'POST', body: { StudentUniqueId: studentId } });
+      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
+      if (!arr.length) return demo.demoEvents;
+      return arr.map((e, i) => ({
+        id: String(e.Id ?? e.EventId ?? i),
+        title: e.Name ?? e.Title ?? 'Event',
+        date: e.StartDate ?? e.Date ?? new Date().toISOString(),
+        type: e.Type ?? e.SubType ?? 'Event',
+        description: e.SubType ?? e.Description,
+      }));
+    }),
+
+  notifications: () =>
+    liveOr<AppNotification[]>(demo.demoNotifications, async () => {
+      const { userId } = await ids();
+      const r = await api<any>(`${EP.notifications}${encodeURIComponent(userId)}/30/0`);
+      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? r?.data ?? []);
+      if (!arr.length) return demo.demoNotifications;
+      return arr.map((n, i) => ({
+        id: String(n.Id ?? n.NotificationId ?? i),
+        title: n.Title ?? n.Message ?? n.Subject ?? 'Notification',
+        body: n.Description ?? n.Body,
+        date: n.CreatedDate ?? n.Date ?? new Date().toISOString(),
+        read: !!(n.IsRead ?? n.Read),
+        icon: 'notifications',
+      }));
+    }),
 };

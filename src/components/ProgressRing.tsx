@@ -16,7 +16,7 @@ export function ProgressRing({
   percent,
   size = 130,
   stroke = 12,
-  colors = ['#FF2D78', '#8B5CF6'],
+  colors = ['#C40150', '#E6005C'],
   label,
   sub,
 }: {

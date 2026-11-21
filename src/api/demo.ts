@@ -120,11 +120,7 @@ export const demoServiceRequests: ServiceRequest[] = [
 
 export const demoQuickLinks = [
   { key: 'attendance', label: 'Attendance', icon: 'checkmark-done-circle', grad: 'mint', route: '/attendance' },
-  { key: 'timetable', label: 'Timetable', icon: 'calendar', grad: 'ocean', route: '/timetable' },
-  { key: 'fees', label: 'Fees & Pay', icon: 'card', grad: 'amber', route: '/fees' },
-  { key: 'circulars', label: 'Circulars', icon: 'megaphone', grad: 'violet', route: '/circulars' },
+  { key: 'timetable', label: 'Timetable', icon: 'calendar', grad: 'brand', route: '/timetable' },
   { key: 'events', label: 'Events', icon: 'sparkles', grad: 'sunset', route: '/calendar' },
-  { key: 'placements', label: 'Placements', icon: 'briefcase', grad: 'ocean', route: '/placements' },
-  { key: 'progress', label: 'Progress', icon: 'school', grad: 'violet', route: '/progress' },
-  { key: 'requests', label: 'Requests', icon: 'help-buoy', grad: 'brand', route: '/service-requests' },
+  { key: 'notifications', label: 'Alerts', icon: 'notifications', grad: 'amber', route: '/notifications' },
 ] as const;

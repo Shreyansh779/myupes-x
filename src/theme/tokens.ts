@@ -22,15 +22,18 @@ export const palette = {
   black: '#05060A',
 } as const;
 
+// Flat, solid colours (no gradients, no purple/blue). Kept as 2-stop arrays so
+// existing call sites keep working; both stops are identical => renders solid.
+// `X[0]` is also used directly as an icon/accent colour.
 export const gradients = {
-  brand: ['#FF2D78', '#C40150'] as const,
-  sunset: ['#FF6B5E', '#E6005C', '#8B5CF6'] as const,
-  ocean: ['#22D3EE', '#2F6BFF'] as const,
-  violet: ['#8B5CF6', '#2F6BFF'] as const,
-  mint: ['#2DD4A7', '#22D3EE'] as const,
-  amber: ['#FFB020', '#FF6B5E'] as const,
-  night: ['#0B0D16', '#141A2E'] as const,
-  aurora: ['#E6005C', '#8B5CF6', '#2F6BFF'] as const,
+  brand: ['#C40150', '#C40150'] as const, // UPES pink
+  sunset: ['#FF6B5E', '#FF6B5E'] as const, // coral
+  ocean: ['#17B890', '#17B890'] as const, // green (was blue)
+  violet: ['#E6005C', '#E6005C'] as const, // pink (was purple)
+  mint: ['#17B890', '#17B890'] as const, // green
+  amber: ['#F5A524', '#F5A524'] as const, // amber
+  night: ['#111113', '#111113'] as const,
+  aurora: ['#C40150', '#C40150'] as const, // pink
 };
 
 export interface AppTheme {

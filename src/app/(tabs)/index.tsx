@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { demoQuickLinks } from '../../api/demo';
 import { svc } from '../../api/services';
 import { GlassCard } from '../../components/GlassCard';
-import { IconBadge, SectionTitle } from '../../components/common';
+import { SectionTitle } from '../../components/common';
 import { Press } from '../../components/Press';
 import { ProgressRing } from '../../components/ProgressRing';
 import { Skeleton } from '../../components/Skeleton';
@@ -23,12 +23,10 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const profile = useAsync(() => svc.profile());
   const att = useAsync(() => svc.attendance());
-  const fees = useAsync(() => svc.fees());
   const tt = useAsync(() => svc.timetable());
-  const circ = useAsync(() => svc.circulars());
 
   const refreshing = profile.refreshing || att.refreshing;
-  const onRefresh = () => { profile.refresh(); att.refresh(); fees.refresh(); tt.refresh(); circ.refresh(); };
+  const onRefresh = () => { profile.refresh(); att.refresh(); tt.refresh(); };
 
   const s = profile.data;
   const hour = new Date().getHours();
@@ -94,27 +92,6 @@ export default function Home() {
           </GlassCard>
         </Animated.View>
 
-        {/* fee due banner */}
-        {fees.data && fees.data.totalDue > 0 && (
-          <Animated.View entering={FadeInDown.delay(80).springify()} style={{ marginTop: 14 }}>
-            <Press onPress={() => router.push('/fees')}>
-              <LinearGradient colors={gradients.amber} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                style={{ borderRadius: radius.lg, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <Ionicons name="wallet" size={26} color="#fff" />
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Fee payment due</Text>
-                  <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 13, fontWeight: '600' }}>
-                    {fees.data.currency}{fees.data.totalDue.toLocaleString('en-IN')} pending
-                  </Text>
-                </View>
-                <View style={{ backgroundColor: 'rgba(255,255,255,0.25)', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 }}>
-                  <Text style={{ color: '#fff', fontWeight: '800' }}>Pay</Text>
-                </View>
-              </LinearGradient>
-            </Press>
-          </Animated.View>
-        )}
-
         {/* quick links */}
         <View style={{ marginTop: 26 }}>
           <SectionTitle title="Quick access" />
@@ -164,23 +141,6 @@ export default function Home() {
           )}
         </View>
 
-        {/* latest circular */}
-        <View style={{ marginTop: 20 }}>
-          <SectionTitle title="Latest circular" action={<Press onPress={() => router.push('/circulars')}><Text style={{ color: t.tint, fontWeight: '700' }}>All</Text></Press>} />
-          {!circ.data ? (
-            <Skeleton h={80} r={radius.lg} />
-          ) : (
-            <Press onPress={() => router.push(`/circular/${circ.data![0].id}`)}>
-              <View style={{ flexDirection: 'row', gap: 12, backgroundColor: t.cardSolid, borderRadius: radius.lg, padding: 14, borderWidth: 1, borderColor: t.outline }}>
-                <IconBadge icon="megaphone" color={gradients.violet[0]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontWeight: '700', color: t.text }} numberOfLines={2}>{circ.data![0].title}</Text>
-                  <Text style={{ color: t.textMuted, fontSize: 12, marginTop: 2 }}>{circ.data![0].from} · {circ.data![0].category}</Text>
-                </View>
-              </View>
-            </Press>
-          )}
-        </View>
       </ScrollView>
     </View>
   );
