@@ -196,6 +196,24 @@ export async function hasSession(): Promise<boolean> {
   return !!(await sessionStore.get())?.token;
 }
 
+/** Verify the stored token still works. Clears it on 401/403 so the app can
+ *  fall back to the login screen instead of a blank, unauthorized session.
+ *  On a transient/network error the session is kept. */
+export async function validateSession(): Promise<boolean> {
+  const s = await sessionStore.get();
+  if (!s?.token) return false;
+  try {
+    await api(EP.studentLoginBasicInfo, { timeout: 10000 });
+    return true;
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+      await sessionStore.clear();
+      return false;
+    }
+    return true;
+  }
+}
+
 export async function logout() {
   const s = await sessionStore.get();
   if (s?.refresh) {

@@ -16,8 +16,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      setSignedIn(await client.hasSession());
+      const has = await client.hasSession();
+      setSignedIn(has);
       setReady(true);
+      // Validate in the background; if the token is dead, drop to the login screen.
+      if (has) {
+        const ok = await client.validateSession();
+        if (!ok) setSignedIn(false);
+      }
     })();
   }, []);
 
