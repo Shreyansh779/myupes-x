@@ -45,28 +45,29 @@ jobs:
       - name: Install JS dependencies
         run: npm ci || npm install
 
-      - name: Expo prebuild (generate native iOS project)
-        run: npx expo prebuild --platform ios --no-install --non-interactive
-        env:
-          CI: '1'
-
-      # Pods, CocoaPods specs, Swift Package Manager, and Xcode DerivedData.
-      # Keyed on deps+config so it invalidates when those change; restore-keys
-      # let a stale cache seed an incremental rebuild (only changed files recompile).
-      - name: Cache native build (Pods + SPM + DerivedData)
+      # Cache the whole generated native project + Pods + SPM + DerivedData.
+      # On an EXACT hit we skip prebuild AND pod install and reuse DerivedData,
+      # so only changed files recompile (actions/cache preserves mtimes) -> fast.
+      # Keyed on deps + app config, so a native-dep/config change rebuilds cleanly.
+      - name: Cache native build (ios + Pods + SPM + DerivedData)
+        id: nativecache
         uses: actions/cache@v4
         with:
           path: |
-            ios/Pods
+            ios
             ~/Library/Caches/CocoaPods
             ~/.cocoapods/repos
             ~/Library/Caches/org.swift.swiftpm
-            ios/build
-          key: ${{ runner.os }}-ios-${{ hashFiles('package-lock.json', 'app.json') }}
+          key: ${{ runner.os }}-iosproj-v2-${{ hashFiles('package-lock.json', 'app.json') }}
           restore-keys: |
-            ${{ runner.os }}-ios-
+            ${{ runner.os }}-iosproj-v2-
 
-      - name: Install CocoaPods
+      - name: Expo prebuild (skip on exact cache hit)
+        if: steps.nativecache.outputs.cache-hit != 'true'
+        run: CI=1 npx expo prebuild --platform ios --no-install
+
+      - name: Install CocoaPods (skip on exact cache hit)
+        if: steps.nativecache.outputs.cache-hit != 'true'
         working-directory: ios
         run: |
           gem install cocoapods --no-document || true
