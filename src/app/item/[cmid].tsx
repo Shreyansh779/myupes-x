@@ -29,6 +29,27 @@ const dueLabel = (ms: number) => {
   return `Due ${date}, ${time}`;
 };
 
+function FileList({ title, files }: { title: string; files: { name: string; url: string }[] }) {
+  const t = useTheme();
+  if (!files.length) return null;
+  return (
+    <>
+      <TileText style={{ fontSize: 13, fontWeight: '800', color: t.textMuted, marginTop: 8 }}>{title}</TileText>
+      <Tile style={{ paddingVertical: 4 }}>
+        {files.map((f, i) => (
+          <Press key={i} onPress={() => openFile(f.url)} accessibilityRole="button" accessibilityLabel={`Open ${f.name}`}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.outline }}>
+              <Ionicons name="document-outline" size={20} color={t.text} />
+              <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{f.name}</TileText>
+              <Ionicons name="download-outline" size={18} color={t.textFaint} />
+            </View>
+          </Press>
+        ))}
+      </Tile>
+    </>
+  );
+}
+
 /** One LMS activity, rendered natively from the API — no browser, no login wall. */
 export default function Item() {
   const t = useTheme();
@@ -69,7 +90,10 @@ export default function Item() {
 
             {data.status && (
               <Tile color={data.status === 'Submitted' ? 'mint' : 'butter'}>
-                <TileText on="mint" style={{ fontSize: 15, fontWeight: '800' }}>{data.status}</TileText>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <TileText on="mint" style={{ fontSize: 15, fontWeight: '800' }}>{data.status}</TileText>
+                  {data.grade != null && <TileText on="mint" style={{ fontSize: 15, fontWeight: '900' }}>Grade: {data.grade}</TileText>}
+                </View>
               </Tile>
             )}
 
@@ -101,24 +125,10 @@ export default function Item() {
               </Tile>
             )}
 
-            {data.files.length > 0 && (
-              <>
-                <TileText style={{ fontSize: 13, fontWeight: '800', color: t.textMuted, marginTop: 8 }}>FILES</TileText>
-                <Tile style={{ paddingVertical: 4 }}>
-                  {data.files.map((f, i) => (
-                    <Press key={i} onPress={() => openFile(f.url)} accessibilityRole="button" accessibilityLabel={`Open ${f.name}`}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.outline }}>
-                        <Ionicons name="document-outline" size={20} color={t.text} />
-                        <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{f.name}</TileText>
-                        <Ionicons name="download-outline" size={18} color={t.textFaint} />
-                      </View>
-                    </Press>
-                  ))}
-                </Tile>
-              </>
-            )}
+            <FileList title={data.kind === 'assign' ? 'INSTRUCTION DOCS' : 'FILES'} files={data.files} />
+            <FileList title="YOUR SUBMISSION" files={data.submitted} />
 
-            {!data.intro && !data.files.length && !data.externalUrl && !data.children.length && !data.status && (
+            {!data.intro && !data.files.length && !data.submitted.length && !data.externalUrl && !data.children.length && !data.status && (
               <Tile>
                 <TileText muted style={{ fontSize: 14 }}>
                   {data.kind === 'quiz'

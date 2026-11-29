@@ -180,7 +180,9 @@ export type ModuleDetail = {
   intro: string;
   due: number | null;
   status: string | null; // assignment submission status
-  files: { name: string; url: string }[];
+  grade: string | null;
+  files: { name: string; url: string }[]; // instruction docs
+  submitted: { name: string; url: string }[]; // files you submitted
   children: { id: number; name: string; kind: string }[]; // sub-activities (subsection / folder)
   externalUrl: string | null;
 };
@@ -194,6 +196,8 @@ export async function moduleDetail(courseId: number, cmid: number): Promise<Modu
   let due: number | null = null;
   let status: string | null = null;
   let files = m?.files ?? [];
+  let submitted: { name: string; url: string }[] = [];
+  let grade: string | null = null;
   let children: { id: number; name: string; kind: string }[] = [];
   const externalUrl = m?.kind === 'url' ? m.files[0]?.url ?? m.url : null;
 
@@ -212,16 +216,25 @@ export async function moduleDetail(courseId: number, cmid: number): Promise<Modu
       if (a) {
         if (a.duedate) due = a.duedate * 1000;
         if (a.intro) intro = htmlToText(a.intro) || intro;
-        files = [...files, ...(a.introattachments ?? []).map((f: any) => ({ name: f.filename, url: f.fileurl }))];
+        // Instructions' own attachments (the docs the teacher provided).
+        files = [...files, ...pluginFiles(a.introattachments)];
       }
-      const ss = await call<any>('mod_assign_get_submission_status', { assignid: a?.id ?? 0 }).catch(() => null);
-      const sub = ss?.lastattempt?.submission;
-      if (sub) status = sub.status === 'submitted' ? 'Submitted' : 'Not submitted';
+      if (a?.id) {
+        const ss = await call<any>('mod_assign_get_submission_status', { assignid: a.id }).catch(() => null);
+        const sub = ss?.lastattempt?.submission;
+        if (sub) status = sub.status === 'submitted' ? 'Submitted' : 'Draft (not submitted)';
+        else if (ss) status = 'Not submitted';
+        // Files the student has already submitted.
+        submitted = (sub?.plugins ?? []).flatMap((p: any) => (p.fileareas ?? []).flatMap((fa: any) => pluginFiles(fa.files)));
+        // Grade, if marked.
+        const g = ss?.feedback?.grade?.grade;
+        if (g != null && g !== '' && g !== '-') grade = String(g);
+      }
     } catch {
       /* best-effort */
     }
   }
-  return { name: m?.name ?? 'Activity', kind: m?.kind ?? '', intro, due, status, files, children, externalUrl };
+  return { name: m?.name ?? 'Activity', kind: m?.kind ?? '', intro, due, status, grade, files, submitted, children, externalUrl };
 }
 
 /** Append the wstoken so a Moodle pluginfile URL opens without a browser login. */
@@ -233,6 +246,11 @@ export async function withToken(url: string): Promise<string> {
 /** Open a file (PDF, doc…) in an in-app viewer. Works via the token, no login needed. */
 export async function openFile(url: string) {
   await WebBrowser.openBrowserAsync(await withToken(url), { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET });
+}
+
+/** Map a Moodle file list to {name, url}, ignoring the '.' folder placeholders. */
+function pluginFiles(list: any): { name: string; url: string }[] {
+  return (Array.isArray(list) ? list : []).filter((f) => f.filename && f.filename !== '.').map((f) => ({ name: f.filename, url: f.fileurl }));
 }
 
 /** Moodle intro/description HTML -> readable plain text. */
