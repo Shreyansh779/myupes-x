@@ -73,17 +73,17 @@ export function TileText({ on = 'paper', muted, style, ...rest }: TextProps & { 
   return <Text {...rest} style={[{ color: base, opacity: muted ? 0.68 : 1 }, style]} />;
 }
 
-/** Small pill button with a hard edge (✓ / ✕ / Join). */
-export function PillButton({ label, onPress, filled, a11y }: { label: string; onPress: () => void; filled?: boolean; a11y?: string }) {
+/** Small pill button with a hard edge (✓ / ✕ / Join). `small` for tight tiles. */
+export function PillButton({ label, onPress, filled, a11y, small }: { label: string; onPress: () => void; filled?: boolean; a11y?: string; small?: boolean }) {
   const t = useTheme();
   return (
-    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y ?? label} hitSlop={6}>
+    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y ?? label} hitSlop={10}>
       <View
         style={[
-          { paddingHorizontal: 13, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 2, borderColor: tileInk, backgroundColor: filled ? tileInk : '#FFFFFF' },
+          { paddingHorizontal: small ? 10 : 13, paddingVertical: small ? 5 : 7, borderRadius: radius.pill, borderWidth: 2, borderColor: tileInk, backgroundColor: filled ? tileInk : '#FFFFFF' },
           t.hardShadow && { shadowColor: tileInk, shadowOffset: { width: 2, height: 2 }, shadowOpacity: 1, shadowRadius: 0 },
         ]}>
-        <Text style={{ fontSize: 13, fontWeight: '800', color: filled ? '#FFFFFF' : tileInk }}>{label}</Text>
+        <Text style={{ fontSize: small ? 12 : 13, fontWeight: '800', color: filled ? '#FFFFFF' : tileInk }}>{label}</Text>
       </View>
     </Press>
   );

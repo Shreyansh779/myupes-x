@@ -66,16 +66,22 @@ export interface LmsDeadline {
   kind: string; // assign | quiz | event
   url: string | null;
 }
+export interface LmsFile {
+  name: string;
+  url: string;
+}
 export interface LmsModule {
   id: number;
   name: string;
-  kind: string; // modname: resource, assign, url, folder, ...
-  url: string | null;
+  kind: string; // modname: resource, assign, url, folder, label, ...
+  url: string | null; // Moodle page (needs a web login; not opened directly)
   intro: string; // description, plain text
   files: { name: string; url: string }[];
+  link: string | null; // external target of a 'url' activity / link inside a label
 }
 export interface LmsSection {
   id: number;
   name: string;
   modules: LmsModule[];
+  subsections: LmsSection[]; // Unit-1, Assignment-1, … (delegated sections), nested
 }

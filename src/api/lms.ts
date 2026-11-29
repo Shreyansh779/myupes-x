@@ -1,25 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as WebBrowser from 'expo-web-browser';
+import { Directory, File, Paths } from 'expo-file-system';
+import { Linking } from 'react-native';
 import { sessionStore } from './client';
-import type { LmsCourse, LmsDeadline, LmsSection } from './types';
-
-/** Moodle names arrive HTML-escaped and tagged with a term suffix ("… &amp; … _Sem5"). */
-export function cleanName(s: string): string {
-  return (s || '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#0*39;|&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/\s*[_-]\s*Sem\s*\d+\s*$/i, '')
-    .trim();
-}
+import { allModules, buildSections } from './lmsStructure';
+import { cleanName, htmlToText, localFileName, tokenFileUrl } from './text';
+import type { LmsCourse, LmsDeadline, LmsFile, LmsSection } from './types';
 
 /**
  * UPES LMS = Moodle. The official "UPES LMS" app is the Moodle Mobile app with a
  * custom login screen; it signs in with the student's EMAIL and a fixed password
  * ("Welcome@1234", recovered from the decompiled app), then uses standard Moodle
- * web services. We do the same natively — no WebView, no redirect from Connect.
+ * web services. We do the same natively — the whole LMS, no WebView, no redirect.
  */
 const SITE = 'https://lms.upes.ac.in';
 const MOODLE_PASSWORD = 'Welcome@1234';
@@ -93,8 +84,7 @@ async function userId(): Promise<number> {
 
 /** Current-term enrolled courses. */
 export async function courses(): Promise<LmsCourse[]> {
-  // Moodle's own "in progress" classification = this term's courses, so past-term
-  // ones (e.g. Leading Conversations) drop out. Fall back to all enrolments.
+  // Moodle's own "in progress" classification = this term's courses; fall back to all.
   let list: any[] = [];
   try {
     const r = await call<{ courses: any[] }>('core_course_get_enrolled_courses_by_timeline_classification', {
@@ -109,14 +99,12 @@ export async function courses(): Promise<LmsCourse[]> {
   }
   if (!list.length) {
     const uid = await userId();
-    const all = (await call<any[]>('core_enrol_get_users_courses', { userid: uid })) ?? [];
-    const now = Date.now();
-    list = all.filter((c) => c.visible !== 0 && !c.hidden && (!c.enddate || c.enddate * 1000 > now));
+    list = (await call<any[]>('core_enrol_get_users_courses', { userid: uid })) ?? [];
   }
-  const live = list.filter((c) => c.visible !== 0 && !c.hidden);
-  // Current-term courses are tagged "…_SemN". Keep only those, at the highest sem
-  // (this is what the attendance-ios-app does, and it drops untagged past courses
-  // like "Leading Conversations"). If nothing is tagged, keep all rather than hide.
+  const now = Date.now();
+  const live = list.filter((c) => c.visible !== 0 && !c.hidden && (!c.enddate || c.enddate * 1000 > now));
+  // Current-term courses are tagged "…_SemN"; keep the highest sem only, which drops
+  // untagged past courses (Leading Conversations). If nothing is tagged, keep all.
   const semOf = (c: any) => Number(String(c.fullname ?? c.shortname ?? '').match(/_Sem\s*(\d+)\s*$/i)?.[1] ?? 0);
   const maxSem = Math.max(0, ...live.map(semOf));
   const current = maxSem ? live.filter((c) => semOf(c) === maxSem) : live;
@@ -131,10 +119,7 @@ export async function courses(): Promise<LmsCourse[]> {
 /** Upcoming assignments / quizzes, soonest first. */
 export async function deadlines(limit = 30): Promise<LmsDeadline[]> {
   const now = Math.floor(Date.now() / 1000);
-  const r = await call<{ events: any[] }>('core_calendar_get_action_events_by_timesort', {
-    timesortfrom: now,
-    limitnum: limit,
-  });
+  const r = await call<{ events: any[] }>('core_calendar_get_action_events_by_timesort', { timesortfrom: now, limitnum: limit });
   // cmid is in the view URL (…view.php?id=<cmid>); needed to open the item natively.
   return (r?.events ?? []).map((e) => ({
     id: e.id,
@@ -158,176 +143,100 @@ export async function courseGrades(courseId: number): Promise<{ item: string; gr
     .map((g) => ({ item: cleanName(g.itemname), grade: String(g.gradeformatted) }));
 }
 
-const mapModule = (m: any) => ({
-  id: m.id,
-  name: cleanName(m.name),
-  kind: m.modname,
-  url: m.url ?? null,
-  intro: htmlToText(m.description ?? ''),
-  files: (m.contents ?? []).filter((c: any) => c.type === 'file').map((c: any) => ({ name: c.filename, url: c.fileurl })),
-});
-
 /** Raw core_course_get_contents, cached per course (one call feeds the list and every detail). */
 const rawCache = new Map<number, Promise<any[]>>();
 function rawContents(courseId: number): Promise<any[]> {
   let p = rawCache.get(courseId);
   if (!p) {
-    p = call<any[]>('core_course_get_contents', { courseid: courseId }).then((r) => r ?? []);
+    p = call<any[]>('core_course_get_contents', { courseid: courseId }).then((r) => r ?? []).catch((e) => {
+      rawCache.delete(courseId); // don't cache a failure
+      throw e;
+    });
     rawCache.set(courseId, p);
   }
   return p;
 }
 
-/** Sections + activities of one course. A teacher's section keeps its own heading,
- *  and each subsection's real content is pulled IN under it (so nothing disappears);
- *  any delegated section we couldn't place is appended on its own rather than lost. */
+/** Sections (with nested subsections) of a course. */
 export async function courseContents(courseId: number): Promise<LmsSection[]> {
-  const sections = await rawContents(courseId);
-  const delegated = sections.filter((s: any) => s.component); // Unit-x etc. live here
-  const used = new Set<number>();
-  // Expand a module list: replace each subsection pointer with its section's modules.
-  const expand = (modules: any[], depth = 0): any[] =>
-    depth > 6
-      ? []
-      : (modules ?? []).flatMap((m: any) => {
-          if (m.modname === 'label') return [];
-          if (m.modname === 'subsection') {
-            const sec =
-              delegated.find((s: any) => m.instance != null && Number(s.itemid) === Number(m.instance)) ??
-              delegated.find((s: any) => cleanName(s.name || '') === cleanName(m.name || ''));
-            if (sec) used.add(sec.id);
-            return sec ? expand(sec.modules ?? [], depth + 1) : [];
-          }
-          return [m];
-        });
-
-  const top = sections
-    .filter((s: any) => !s.component)
-    .map((s: any) => ({ id: s.id, name: cleanName(s.name || 'Section'), modules: expand(s.modules).map(mapModule) }));
-  // Safety net: any delegated section not pulled into a teacher section is shown on its own.
-  const orphans = delegated
-    .filter((s: any) => !used.has(s.id))
-    .map((s: any) => ({
-      id: s.id,
-      name: cleanName(s.name || 'Section'),
-      modules: (s.modules ?? []).filter((m: any) => m.modname !== 'label' && m.modname !== 'subsection').map(mapModule),
-    }));
-  return [...top, ...orphans].filter((s) => s.modules.length);
+  return buildSections(await rawContents(courseId));
 }
 
-export type LmsFile = { name: string; url: string };
-export type ModuleChild = { id: number; name: string; kind: string; files: LmsFile[] };
 export type ModuleDetail = {
   name: string;
   kind: string;
   intro: string;
   due: number | null;
-  status: string | null; // assignment submission status
+  status: string | null;
   grade: string | null;
-  files: LmsFile[]; // instruction docs
+  files: LmsFile[]; // instruction docs / the resource's files
   submitted: LmsFile[]; // files you submitted
-  children: ModuleChild[]; // sub-activities (subsection / folder)
-  externalUrl: string | null;
+  externalUrl: string | null; // a 'url' activity / link in a label
 };
 
 /** Full detail of one activity, rendered natively (no web login wall). */
 export async function moduleDetail(courseId: number, cmid: number): Promise<ModuleDetail> {
-  const sections = await rawContents(courseId);
-  const raw = sections.flatMap((s) => s.modules ?? []).find((x: any) => x.id === cmid);
-  const m = raw ? mapModule(raw) : null;
+  const m = allModules(await courseContents(courseId)).find((x) => x.id === cmid) ?? null;
   let intro = m?.intro ?? '';
   let due: number | null = null;
   let status: string | null = null;
+  let grade: string | null = null;
   let files = m?.files ?? [];
   let submitted: LmsFile[] = [];
-  let grade: string | null = null;
-  let children: ModuleChild[] = [];
-  const externalUrl = m?.kind === 'url' ? m.files[0]?.url ?? m.url : null;
+  const externalUrl = m?.link ?? null;
 
-  if (m?.kind === 'subsection') {
-    // Content is a separate "delegated" section. It links back by itemid = the module's
-    // instance (not its cmid); fall back to matching by name if the ids don't line up.
-    const delegated = sections.filter((s) => s.component); // only delegated sections carry a component
-    const sub =
-      delegated.find((s) => raw?.instance != null && Number(s.itemid) === Number(raw.instance)) ??
-      delegated.find((s) => cleanName(s.name || '') === cleanName(raw?.name || '')) ??
-      null;
-    children = (sub?.modules ?? [])
-      .filter((x: any) => x.modname !== 'label')
-      .map((x: any) => {
-        const mm = mapModule(x);
-        return { id: mm.id, name: mm.name, kind: mm.kind, files: mm.files };
-      });
-  } else if (m?.kind === 'folder') {
-    // Folder content is its files (already in `files`); nothing else to fetch.
-  } else if (m?.kind === 'page') {
-    try {
-      const r = await call<{ pages: any[] }>('mod_page_get_pages_by_courses', { courseids: [courseId] });
-      const pg = r?.pages?.find((p) => p.coursemodule === cmid);
-      if (pg?.content) intro = htmlToText(pg.content) || intro;
-      files = [...files, ...pluginFiles(pg?.contentfiles)];
-    } catch {
-      /* best-effort */
-    }
+  if (m?.kind === 'page') {
+    const r = await call<{ pages: any[] }>('mod_page_get_pages_by_courses', { courseids: [courseId] }).catch(() => null);
+    const pg = r?.pages?.find((p) => p.coursemodule === cmid);
+    if (pg?.content) intro = htmlToText(pg.content) || intro;
+    files = [...files, ...pluginFiles(pg?.contentfiles)];
   } else if (m?.kind === 'assign') {
-    try {
-      const r = await call<{ courses: { assignments: any[] }[] }>('mod_assign_get_assignments', { courseids: [courseId] });
-      const a = r?.courses?.flatMap((c) => c.assignments).find((x) => x.cmid === cmid);
-      if (a) {
-        if (a.duedate) due = a.duedate * 1000;
-        if (a.intro) intro = htmlToText(a.intro) || intro;
-        // Instructions' own attachments (the docs the teacher provided).
-        files = [...files, ...pluginFiles(a.introattachments)];
-      }
-      if (a?.id) {
-        const ss = await call<any>('mod_assign_get_submission_status', { assignid: a.id }).catch(() => null);
-        const sub = ss?.lastattempt?.submission;
-        if (sub) status = sub.status === 'submitted' ? 'Submitted' : 'Draft (not submitted)';
-        else if (ss) status = 'Not submitted';
-        // Files the student has already submitted.
-        submitted = (sub?.plugins ?? []).flatMap((p: any) => (p.fileareas ?? []).flatMap((fa: any) => pluginFiles(fa.files)));
-        // Grade, if marked.
-        const g = ss?.feedback?.grade?.grade;
-        if (g != null && g !== '' && g !== '-') grade = String(g);
-      }
-    } catch {
-      /* best-effort */
+    const r = await call<{ courses: { assignments: any[] }[] }>('mod_assign_get_assignments', { courseids: [courseId] }).catch(() => null);
+    const a = r?.courses?.flatMap((c) => c.assignments).find((x) => x.cmid === cmid);
+    if (a) {
+      if (a.duedate) due = a.duedate * 1000;
+      if (a.intro) intro = htmlToText(a.intro) || intro;
+      files = [...files, ...pluginFiles(a.introattachments)];
+      const ss = await call<any>('mod_assign_get_submission_status', { assignid: a.id }).catch(() => null);
+      const sub = ss?.lastattempt?.submission;
+      if (sub) status = sub.status === 'submitted' ? 'Submitted' : 'Draft (not submitted)';
+      else if (ss) status = 'Not submitted';
+      submitted = (sub?.plugins ?? []).flatMap((p: any) => (p.fileareas ?? []).flatMap((fa: any) => pluginFiles(fa.files)));
+      const g = ss?.feedback?.grade?.grade;
+      if (g != null && g !== '' && g !== '-') grade = String(g);
     }
   }
-  return { name: m?.name ?? 'Activity', kind: m?.kind ?? '', intro, due, status, grade, files, submitted, children, externalUrl };
+  return { name: m?.name ?? 'Activity', kind: m?.kind ?? '', intro, due, status, grade, files, submitted, externalUrl };
 }
 
-/** Append the wstoken so a Moodle pluginfile URL opens without a browser login. */
-export async function withToken(url: string): Promise<string> {
-  const wstoken = await token();
-  return `${url}${url.includes('?') ? '&' : '?'}token=${wstoken}`;
-}
-
-/** Open a file (PDF, doc…) in an in-app viewer. Works via the token, no login needed. */
-export async function openFile(url: string) {
-  await WebBrowser.openBrowserAsync(await withToken(url), { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET });
-}
-
-/** Map a Moodle file list to {name, url}, ignoring the '.' folder placeholders. */
-function pluginFiles(list: any): { name: string; url: string }[] {
+function pluginFiles(list: any): LmsFile[] {
   return (Array.isArray(list) ? list : []).filter((f) => f.filename && f.filename !== '.').map((f) => ({ name: f.filename, url: f.fileurl }));
 }
 
-/** Moodle intro/description HTML -> readable plain text. */
-function htmlToText(html: string): string {
-  return cleanName(
-    (html || '')
-      .replace(/<\s*br\s*\/?>/gi, '\n')
-      .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, '\n')
-      .replace(/<li[^>]*>/gi, '• ')
-      .replace(/<[^>]+>/g, '')
-      .replace(/&nbsp;/g, ' '),
-  )
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+// --- files ---
+
+/** Download an LMS file and open it in iOS Quick Look / Android viewer. */
+export async function openFile(url: string, name: string): Promise<void> {
+  const wstoken = await token();
+  const dir = new Directory(Paths.cache, 'lms-files');
+  try {
+    dir.create({ intermediates: true, idempotent: true });
+  } catch {
+    /* already exists */
+  }
+  const dest = new File(dir, localFileName(url, name));
+  try {
+    if (!dest.exists) await File.downloadFileAsync(tokenFileUrl(url, wstoken), dest, { idempotent: true });
+    await File.preview(dest, { title: name });
+  } catch (e) {
+    // Last resort: hand the authenticated URL to the system so the file still opens.
+    await Linking.openURL(tokenFileUrl(url, wstoken)).catch(() => {
+      throw e instanceof Error ? e : new LmsError('Could not open this file');
+    });
+  }
 }
 
-/** Drop the cached + stored token (sign-out). */
+/** Drop the cached + stored token and course contents (sign-out). */
 export async function clearLms() {
   tokenCache = null;
   userIdCache = null;

@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ScrollView, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, Linking, ScrollView, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { courseContents, courseGrades, openFile } from '../../api/lms';
@@ -8,7 +9,7 @@ import type { LmsModule, LmsSection } from '../../api/types';
 import { Press } from '../../components/Press';
 import { Tile, TileText } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
-import { enter } from '../../theme/motion';
+import { enter, layout } from '../../theme/motion';
 import { useTheme } from '../../theme';
 
 const ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
@@ -19,22 +20,27 @@ const ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   url: 'link-outline',
   page: 'reader-outline',
   forum: 'chatbubbles-outline',
-  label: 'pricetag-outline',
 };
 
 export default function Course() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { id, name } = useLocalSearchParams<{ id: string; name: string }>();
-  const courseId = Number(id);
-  const content = useAsync(() => courseContents(courseId), [id]);
-  const grades = useAsync(() => courseGrades(courseId), [id]);
+  const content = useAsync(() => courseContents(Number(id)), [id]);
+  const grades = useAsync(() => courseGrades(Number(id)), [id]);
+  const sections = content.data ?? [];
 
-  const sections = (content.data ?? []).filter((s) => s.modules.length);
-
-  const openModule = (m: LmsModule) => {
-    // A single file opens straight in the viewer; anything else opens the native detail.
-    if (m.kind === 'resource' && m.files.length === 1) return openFile(m.files[0].url);
+  // A single file opens in the native viewer; a link opens out; else the activity screen.
+  const open = async (m: LmsModule) => {
+    if (m.files.length === 1 && (m.kind === 'resource' || m.kind === 'folder')) {
+      try {
+        await openFile(m.files[0].url, m.files[0].name);
+      } catch (e: any) {
+        Alert.alert("Couldn't open file", e?.message ?? 'Try again.');
+      }
+      return;
+    }
+    if (m.kind === 'url' && m.link) return Linking.openURL(m.link);
     router.push({ pathname: '/item/[cmid]', params: { cmid: String(m.id), courseId: id, title: m.name } });
   };
 
@@ -66,16 +72,16 @@ export default function Course() {
         )}
 
         <TileText style={{ fontSize: 13, fontWeight: '800', color: t.textMuted, marginBottom: 8 }}>CONTENT</TileText>
-        {content.loading ? (
+        {content.loading && !content.data ? (
           <Tile>
             <TileText muted>Loading…</TileText>
           </Tile>
         ) : sections.length ? (
-          sections.map((s, i) => <Section key={s.id} s={s} i={i} onOpen={openModule} iconFor={(k) => ICON[k] ?? 'ellipse-outline'} />)
+          sections.map((s, i) => <TopSection key={s.id} s={s} index={i} onOpen={open} />)
         ) : (
           <Tile>
             <TileText style={{ fontSize: 15, fontWeight: '800' }}>No content</TileText>
-            <TileText muted style={{ fontSize: 13, marginTop: 2 }}>Nothing from your teachers in this course yet.</TileText>
+            <TileText muted style={{ fontSize: 13, marginTop: 2 }}>This course has nothing posted yet.</TileText>
           </Tile>
         )}
       </ScrollView>
@@ -83,22 +89,63 @@ export default function Course() {
   );
 }
 
-function Section({ s, i, onOpen, iconFor }: { s: LmsSection; i: number; onOpen: (m: LmsModule) => void; iconFor: (k: string) => keyof typeof Ionicons.glyphMap }) {
+/** A teacher/top-level section: heading, its own activities, then its Units below. */
+function TopSection({ s, index, onOpen }: { s: LmsSection; index: number; onOpen: (m: LmsModule) => void }) {
   const t = useTheme();
   return (
-    <Animated.View entering={enter(i + 1)} style={{ marginBottom: 14 }}>
+    <Animated.View entering={enter(index + 1)} style={{ marginBottom: 16 }}>
       <TileText style={{ fontSize: 15, fontWeight: '900', marginBottom: 8 }}>{s.name}</TileText>
-      <Tile style={{ paddingVertical: 4 }}>
-        {s.modules.map((m, j) => (
-          <Press key={m.id} onPress={() => onOpen(m)} accessibilityRole="button" accessibilityLabel={m.name}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: j ? 1 : 0, borderTopColor: t.outline }}>
-              <Ionicons name={iconFor(m.kind)} size={20} color={t.text} />
-              <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{m.name || m.kind}</TileText>
-              <Ionicons name="chevron-forward" size={18} color={t.textFaint} />
-            </View>
-          </Press>
-        ))}
-      </Tile>
+      {s.modules.length > 0 && (
+        <Tile style={{ paddingVertical: 4 }}>
+          {s.modules.map((m, j) => <Row key={m.id} m={m} first={j === 0} onOpen={onOpen} />)}
+        </Tile>
+      )}
+      {s.subsections.map((sub) => <Unit key={sub.id} s={sub} depth={1} onOpen={onOpen} />)}
+      {!s.modules.length && !s.subsections.length && (
+        <Tile>
+          <TileText muted style={{ fontSize: 13 }}>Nothing here.</TileText>
+        </Tile>
+      )}
     </Animated.View>
+  );
+}
+
+/** A Unit (delegated subsection): a collapsible group of activities and sub-units. */
+function Unit({ s, depth, onOpen }: { s: LmsSection; depth: number; onOpen: (m: LmsModule) => void }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const empty = s.modules.length === 0 && s.subsections.length === 0;
+  return (
+    <Animated.View layout={layout} style={{ marginTop: 8, marginLeft: Math.min(depth - 1, 2) * 12 }}>
+      <Press onPress={() => !empty && setOpen((v) => !v)} accessibilityRole="button" accessibilityLabel={`${s.name}${empty ? ', empty' : open ? ', collapse' : ', expand'}`}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
+          <Ionicons name={empty ? 'remove' : open ? 'chevron-down' : 'chevron-forward'} size={18} color={empty ? t.textFaint : t.text} />
+          <TileText muted={empty} style={{ flex: 1, fontSize: 14, fontWeight: '800' }}>{s.name}</TileText>
+        </View>
+      </Press>
+      {open && !empty && (
+        <View style={{ gap: 8 }}>
+          {s.modules.length > 0 && (
+            <Tile style={{ paddingVertical: 4 }}>
+              {s.modules.map((m, j) => <Row key={m.id} m={m} first={j === 0} onOpen={onOpen} />)}
+            </Tile>
+          )}
+          {s.subsections.map((sub) => <Unit key={sub.id} s={sub} depth={depth + 1} onOpen={onOpen} />)}
+        </View>
+      )}
+    </Animated.View>
+  );
+}
+
+function Row({ m, first, onOpen }: { m: LmsModule; first: boolean; onOpen: (m: LmsModule) => void }) {
+  const t = useTheme();
+  return (
+    <Press onPress={() => onOpen(m)} accessibilityRole="button" accessibilityLabel={m.name}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: t.outline }}>
+        <Ionicons name={ICON[m.kind] ?? 'ellipse-outline'} size={20} color={t.text} />
+        <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{m.name || m.kind}</TileText>
+        <Ionicons name={m.kind === 'url' ? 'open-outline' : 'chevron-forward'} size={18} color={t.textFaint} />
+      </View>
+    </Press>
   );
 }

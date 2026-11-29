@@ -149,19 +149,18 @@ function Small({ c, color, status, started, mark, onMark }: { c: ClassSlot; colo
       <TileText on={color} numberOfLines={2} style={{ fontSize: 14, fontWeight: '800', marginTop: 2 }}>
         {c.courseName}
       </TileText>
+      <TileText on={color} muted style={{ fontSize: 12, fontWeight: '600', marginTop: 4 }} numberOfLines={1}>
+        {c.room ?? ''}
+      </TileText>
       {started ? (
         <View style={{ marginTop: 8 }}>
           <Attend mark={mark} onMark={onMark} on={color} />
         </View>
       ) : c.link ? (
         <View style={{ flexDirection: 'row', marginTop: 8 }}>
-          <PillButton filled label="Join ↗" a11y={`Join ${c.courseName} online`} onPress={() => Linking.openURL(c.link!)} />
+          <PillButton small filled label="Join ↗" a11y={`Join ${c.courseName} online`} onPress={() => Linking.openURL(c.link!)} />
         </View>
-      ) : (
-        <TileText on={color} muted style={{ fontSize: 12, fontWeight: '600', marginTop: 4 }} numberOfLines={1}>
-          {c.room ?? ''}
-        </TileText>
-      )}
+      ) : null}
     </Tile>
   );
 }

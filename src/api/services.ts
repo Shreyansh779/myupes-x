@@ -1,6 +1,6 @@
 import { api, bootstrap, sessionStore } from './client';
 import { peek, put } from './cache';
-import { cleanName } from './lms';
+import { cleanName } from './text';
 import * as lms from './lms';
 import { clearFailure, notifyStale, reportFailure } from './diag';
 import { EP } from './endpoints';
