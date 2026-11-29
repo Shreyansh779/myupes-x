@@ -117,24 +117,27 @@ export async function deadlines(limit = 30): Promise<LmsDeadline[]> {
     timesortfrom: now,
     limitnum: limit,
   });
+  // cmid is in the view URL (…view.php?id=<cmid>); needed to open the item natively.
   return (r?.events ?? []).map((e) => ({
     id: e.id,
     title: cleanName(e.name),
     course: cleanName(e.course?.fullname ?? e.course?.shortname ?? ''),
+    courseId: e.course?.id ?? e.courseid ?? 0,
+    cmid: Number(String(e.url ?? e.viewurl ?? '').match(/[?&]id=(\d+)/)?.[1] ?? 0),
     due: (e.timesort ?? e.timestart) * 1000,
     kind: e.modulename ?? 'event',
     url: e.url ?? e.viewurl ?? null,
   }));
 }
 
-/** Grade items within one course. */
+/** Grade items within one course (only ones that actually have a grade). */
 export async function courseGrades(courseId: number): Promise<{ item: string; grade: string }[]> {
   const uid = await userId();
   const r = await call<{ usergrades: { gradeitems: any[] }[] }>('gradereport_user_get_grade_items', { courseid: courseId, userid: uid });
   const items = r?.usergrades?.[0]?.gradeitems ?? [];
   return items
-    .filter((g) => g.itemname)
-    .map((g) => ({ item: g.itemname, grade: g.gradeformatted || '—' }));
+    .filter((g) => g.itemname && g.graderaw != null && g.gradeformatted && !/^-$/.test(String(g.gradeformatted).trim()))
+    .map((g) => ({ item: cleanName(g.itemname), grade: String(g.gradeformatted) }));
 }
 
 /** Sections + activities of one course. */
@@ -143,15 +146,51 @@ export async function courseContents(courseId: number): Promise<LmsSection[]> {
   return (sections ?? []).map((s) => ({
     id: s.id,
     name: cleanName(s.name || 'Section'),
-    modules: (s.modules ?? []).map((m: any) => ({
-      id: m.id,
-      name: cleanName(m.name),
-      kind: m.modname,
-      url: m.url ?? null,
-      // File activities carry their download links; the token lets us open them.
-      files: (m.contents ?? []).filter((c: any) => c.type === 'file').map((c: any) => ({ name: c.filename, url: c.fileurl })),
-    })),
+    modules: (s.modules ?? [])
+      .filter((m: any) => m.modname !== 'label') // labels are just inline text, not openable rows
+      .map((m: any) => ({
+        id: m.id,
+        name: cleanName(m.name),
+        kind: m.modname,
+        url: m.url ?? null,
+        intro: htmlToText(m.description ?? ''),
+        files: (m.contents ?? []).filter((c: any) => c.type === 'file').map((c: any) => ({ name: c.filename, url: c.fileurl })),
+      })),
   }));
+}
+
+/** Full detail of one activity, rendered natively (no web login wall). */
+export async function moduleDetail(courseId: number, cmid: number): Promise<{
+  name: string;
+  kind: string;
+  intro: string;
+  due: number | null;
+  files: { name: string; url: string }[];
+  externalUrl: string | null;
+}> {
+  const sections = await courseContents(courseId);
+  const m = sections.flatMap((s) => s.modules).find((x) => x.id === cmid);
+  let intro = m?.intro ?? '';
+  let due: number | null = null;
+  let files = m?.files ?? [];
+  // A 'url' module's target is the external link it stores, not a Moodle page.
+  const externalUrl = m?.kind === 'url' ? m.files[0]?.url ?? m.url : null;
+
+  if (m?.kind === 'assign') {
+    try {
+      const r = await call<{ courses: { assignments: any[] }[] }>('mod_assign_get_assignments', { courseids: [courseId] });
+      const a = r?.courses?.flatMap((c) => c.assignments).find((x) => x.cmid === cmid);
+      if (a) {
+        if (a.duedate) due = a.duedate * 1000;
+        if (a.intro) intro = htmlToText(a.intro) || intro;
+        const attach = (a.introattachments ?? []).map((f: any) => ({ name: f.filename, url: f.fileurl }));
+        if (attach.length) files = [...files, ...attach];
+      }
+    } catch {
+      /* assignment detail is best-effort */
+    }
+  }
+  return { name: m?.name ?? 'Activity', kind: m?.kind ?? '', intro, due, files, externalUrl };
 }
 
 /** Append the wstoken so a Moodle pluginfile URL opens without a browser login. */
@@ -160,24 +199,23 @@ export async function withToken(url: string): Promise<string> {
   return `${url}${url.includes('?') ? '&' : '?'}token=${wstoken}`;
 }
 
-/** Wrap any Moodle URL so it opens already logged in (same trick the LMS app uses). */
-async function autologinUrl(target: string): Promise<string> {
-  try {
-    const uid = await userId();
-    const d = await call<{ key: string; autologinurl: string }>('tool_mobile_get_autologin_key');
-    if (d?.autologinurl && d?.key) {
-      return `${d.autologinurl}?userid=${uid}&key=${d.key}&urltogo=${encodeURIComponent(target)}`;
-    }
-  } catch {
-    /* key has a cooldown and can be disabled; fall back to the raw URL */
-  }
-  return target;
+/** Open a file (PDF, doc…) in an in-app viewer. Works via the token, no login needed. */
+export async function openFile(url: string) {
+  await WebBrowser.openBrowserAsync(await withToken(url), { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET });
 }
 
-/** Open LMS content inside the app (an in-app Safari sheet, not a separate browser). */
-export async function openInApp(url: string, isFile = false) {
-  const final = isFile ? await withToken(url) : await autologinUrl(url);
-  await WebBrowser.openBrowserAsync(final, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET });
+/** Moodle intro/description HTML -> readable plain text. */
+function htmlToText(html: string): string {
+  return cleanName(
+    (html || '')
+      .replace(/<\s*br\s*\/?>/gi, '\n')
+      .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '• ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' '),
+  )
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /** Drop the cached + stored token (sign-out). */

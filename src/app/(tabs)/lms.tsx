@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { peek } from '../../api/cache';
-import { openInApp } from '../../api/lms';
 import { svc } from '../../api/services';
 import type { LmsCourse, LmsDeadline } from '../../api/types';
 import { Page } from '../../components/Page';
@@ -59,9 +58,9 @@ export default function Lms() {
                   </TileText>
                   <TileText on={soon ? 'rose' : subjectColor(d.course)} style={{ fontSize: 16, fontWeight: '800', marginTop: 3 }}>{d.title}</TileText>
                   <TileText on={soon ? 'rose' : subjectColor(d.course)} muted style={{ fontSize: 13, fontWeight: '600', marginTop: 1 }}>{d.course}</TileText>
-                  {d.url && (
+                  {d.cmid > 0 && d.courseId > 0 && (
                     <View style={{ flexDirection: 'row', marginTop: 10 }}>
-                      <PillButton filled label="Open ↗" onPress={() => openInApp(d.url!)} />
+                      <PillButton filled label="View ↗" onPress={() => router.push({ pathname: '/item/[cmid]', params: { cmid: String(d.cmid), courseId: String(d.courseId), title: d.title } })} />
                     </View>
                   )}
                 </Tile>

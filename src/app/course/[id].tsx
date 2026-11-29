@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ScrollView, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { courseContents, courseGrades, openInApp } from '../../api/lms';
+import { courseContents, courseGrades, openFile } from '../../api/lms';
 import type { LmsModule, LmsSection } from '../../api/types';
 import { Press } from '../../components/Press';
 import { Tile, TileText } from '../../components/Tile';
@@ -31,9 +31,9 @@ export default function Course() {
   const grades = useAsync(() => courseGrades(courseId), [id]);
 
   const openModule = (m: LmsModule) => {
-    if (m.files.length === 1) return openInApp(m.files[0].url, true);
-    if (m.url) return openInApp(m.url);
-    if (m.files[0]) return openInApp(m.files[0].url, true);
+    // A single file opens straight in the viewer; anything else opens the native detail.
+    if (m.kind === 'resource' && m.files.length === 1) return openFile(m.files[0].url);
+    router.push({ pathname: '/item/[cmid]', params: { cmid: String(m.id), courseId: id, title: m.name } });
   };
 
   return (
@@ -87,18 +87,15 @@ function Section({ s, i, onOpen, iconFor }: { s: LmsSection; i: number; onOpen: 
     <Animated.View entering={enter(i + 1)} style={{ marginBottom: 14 }}>
       <TileText style={{ fontSize: 15, fontWeight: '900', marginBottom: 8 }}>{s.name}</TileText>
       <Tile style={{ paddingVertical: 4 }}>
-        {s.modules.map((m, j) => {
-          const tappable = !!(m.url || m.files.length);
-          return (
-            <Press key={m.id} onPress={tappable ? () => onOpen(m) : undefined} accessibilityRole={tappable ? 'button' : undefined} accessibilityLabel={m.name}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: j ? 1 : 0, borderTopColor: t.outline }}>
-                <Ionicons name={iconFor(m.kind)} size={20} color={t.text} />
-                <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{m.name || m.kind}</TileText>
-                {tappable && <Ionicons name="chevron-forward" size={18} color={t.textFaint} />}
-              </View>
-            </Press>
-          );
-        })}
+        {s.modules.map((m, j) => (
+          <Press key={m.id} onPress={() => onOpen(m)} accessibilityRole="button" accessibilityLabel={m.name}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: j ? 1 : 0, borderTopColor: t.outline }}>
+              <Ionicons name={iconFor(m.kind)} size={20} color={t.text} />
+              <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{m.name || m.kind}</TileText>
+              <Ionicons name="chevron-forward" size={18} color={t.textFaint} />
+            </View>
+          </Press>
+        ))}
       </Tile>
     </Animated.View>
   );

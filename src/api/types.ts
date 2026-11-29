@@ -60,20 +60,18 @@ export interface LmsDeadline {
   id: number;
   title: string;
   course: string;
+  courseId: number;
+  cmid: number; // module id, to open the item natively
   due: number; // epoch ms
   kind: string; // assign | quiz | event
   url: string | null;
-}
-export interface LmsGrade {
-  courseId: number;
-  grade: string | null; // formatted overall grade
-  rawgrade: number | null;
 }
 export interface LmsModule {
   id: number;
   name: string;
   kind: string; // modname: resource, assign, url, folder, ...
   url: string | null;
+  intro: string; // description, plain text
   files: { name: string; url: string }[];
 }
 export interface LmsSection {

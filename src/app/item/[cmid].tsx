@@ -1,0 +1,109 @@
+import { Ionicons } from '@expo/vector-icons';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Linking, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { moduleDetail, openFile } from '../../api/lms';
+import { Press } from '../../components/Press';
+import { PillButton, Tile, TileText } from '../../components/Tile';
+import { useAsync } from '../../hooks/useAsync';
+import { useTheme } from '../../theme';
+
+const KIND_LABEL: Record<string, string> = {
+  assign: 'Assignment',
+  quiz: 'Quiz',
+  resource: 'File',
+  folder: 'Folder',
+  url: 'Link',
+  page: 'Page',
+  forum: 'Forum',
+};
+
+const dueLabel = (ms: number) => {
+  const days = Math.round((ms - Date.now()) / 86400000);
+  const d = new Date(ms);
+  const date = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  const time = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  if (days < 0) return `Was due ${date}`;
+  if (days === 0) return `Due today, ${time}`;
+  if (days === 1) return `Due tomorrow, ${time}`;
+  return `Due ${date}, ${time}`;
+};
+
+/** One LMS activity, rendered natively from the API — no browser, no login wall. */
+export default function Item() {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const { cmid, courseId, title } = useLocalSearchParams<{ cmid: string; courseId: string; title?: string }>();
+  const { data, loading } = useAsync(() => moduleDetail(Number(courseId), Number(cmid)), [cmid]);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: t.bg, paddingTop: insets.top }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: insets.bottom + 40 }}>
+        <Press onPress={() => router.back()} accessibilityLabel="Back" hitSlop={10} style={{ alignSelf: 'flex-start', paddingVertical: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+            <Ionicons name="chevron-back" size={20} color={t.text} />
+            <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>Back</Text>
+          </View>
+        </Press>
+
+        {data && <Text style={{ fontSize: 12, fontWeight: '800', color: t.textMuted, marginTop: 8 }}>{(KIND_LABEL[data.kind] ?? data.kind).toUpperCase()}</Text>}
+        <Text style={{ fontSize: 24, fontWeight: '900', color: t.text, letterSpacing: -0.5, marginTop: 2, marginBottom: 16 }} accessibilityRole="header">
+          {data?.name ?? title ?? 'Activity'}
+        </Text>
+
+        {loading ? (
+          <Tile>
+            <TileText muted>Loading…</TileText>
+          </Tile>
+        ) : !data ? (
+          <Tile>
+            <TileText>Couldn't load this activity.</TileText>
+          </Tile>
+        ) : (
+          <View style={{ gap: 12 }}>
+            {data.due != null && (
+              <Tile color={data.due - Date.now() < 2 * 86400000 ? 'rose' : 'sky'}>
+                <TileText on="sky" style={{ fontSize: 16, fontWeight: '800' }}>{dueLabel(data.due)}</TileText>
+              </Tile>
+            )}
+
+            {data.externalUrl && (
+              <PillButton filled label="Open link ↗" onPress={() => Linking.openURL(data.externalUrl!)} />
+            )}
+
+            {data.intro ? (
+              <Tile>
+                <TileText style={{ fontSize: 15, lineHeight: 22 }}>{data.intro}</TileText>
+              </Tile>
+            ) : null}
+
+            {data.files.length > 0 && (
+              <>
+                <TileText style={{ fontSize: 13, fontWeight: '800', color: t.textMuted, marginTop: 8 }}>FILES</TileText>
+                <Tile style={{ paddingVertical: 4 }}>
+                  {data.files.map((f, i) => (
+                    <Press key={i} onPress={() => openFile(f.url)} accessibilityRole="button" accessibilityLabel={`Open ${f.name}`}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.outline }}>
+                        <Ionicons name="document-outline" size={20} color={t.text} />
+                        <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{f.name}</TileText>
+                        <Ionicons name="download-outline" size={18} color={t.textFaint} />
+                      </View>
+                    </Press>
+                  ))}
+                </Tile>
+              </>
+            )}
+
+            {!data.intro && !data.files.length && !data.externalUrl && (
+              <Tile>
+                <TileText muted style={{ fontSize: 14 }}>
+                  {data.kind === 'quiz' ? 'Open this quiz on the UPES LMS website to attempt it.' : 'Nothing to show for this activity.'}
+                </TileText>
+              </Tile>
+            )}
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
