@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ScrollView, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { budget, pct, svc } from '../../api/services';
 import { Press } from '../../components/Press';
@@ -8,6 +9,7 @@ import { StatusBadge, statusOf, Tile, TileText } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
 import { tileInk, useTheme } from '../../theme';
+import { enter } from '../../theme/motion';
 
 const day = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -43,6 +45,7 @@ export default function Subject() {
               const b = budget(c.present, c.total);
               const color = subjectColor(c.courseName);
               return (
+                <Animated.View entering={enter(0)}>
                 <Tile color={color}>
                   <StatusBadge status={statusOf(c.present, c.total)} />
                   <TileText on={color} style={{ fontSize: 64, fontWeight: '900', letterSpacing: -2, lineHeight: 66, fontVariant: ['tabular-nums'] }}>{b.n}</TileText>
@@ -59,10 +62,12 @@ export default function Subject() {
                     ))}
                   </View>
                 </Tile>
+                </Animated.View>
               );
             })()}
 
             <Text style={{ fontSize: 13, fontWeight: '800', color: t.textMuted, marginTop: 24, marginBottom: 8 }}>DAY BY DAY</Text>
+            <Animated.View entering={enter(2)}>
             <Tile style={{ paddingVertical: 4 }}>
               {c.sessions.map((s, i) => (
                 <View
@@ -76,6 +81,7 @@ export default function Subject() {
                 </View>
               ))}
             </Tile>
+            </Animated.View>
           </>
         )}
       </ScrollView>

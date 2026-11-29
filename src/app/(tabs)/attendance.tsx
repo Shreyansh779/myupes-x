@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import { View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { peek } from '../../api/cache';
 import { budget, svc } from '../../api/services';
 import type { AttendanceCourse, AttendanceSummary } from '../../api/types';
@@ -8,6 +9,7 @@ import { StatusBadge, statusOf, Tile, TileText, type TileColor } from '../../com
 import { useAsync } from '../../hooks/useAsync';
 import { useForeground } from '../../hooks/useForeground';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
+import { enter, layout } from '../../theme/motion';
 
 export default function Attendance() {
   const fg = useForeground();
@@ -29,8 +31,10 @@ export default function Attendance() {
         </Tile>
       ) : courses.length ? (
         <View style={{ gap: 12 }}>
-          {courses.map((c) => (
-            <Row key={c.courseCode} c={c} color={subjectColor(c.courseName)} />
+          {courses.map((c, i) => (
+            <Animated.View key={c.courseCode} entering={enter(i)} layout={layout}>
+              <Row c={c} color={subjectColor(c.courseName)} />
+            </Animated.View>
           ))}
         </View>
       ) : (

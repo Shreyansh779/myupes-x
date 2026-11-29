@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { peek } from '../../api/cache';
 import { isoDate, monday, svc, ttKey } from '../../api/services';
 import type { AttendanceSummary, ClassSlot } from '../../api/types';
@@ -12,6 +13,7 @@ import { useForeground } from '../../hooks/useForeground';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
 import { matchCourse } from '../../store/marks';
 import { radius, useTheme } from '../../theme';
+import { crossfade, enter, pageIn } from '../../theme/motion';
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
@@ -19,6 +21,7 @@ export default function Timetable() {
   const t = useTheme();
   const fg = useForeground();
   const [week, setWeek] = useState(0);
+  const [dir, setDir] = useState<1 | -1>(1);
   const { data, loading, refreshing, refresh } = useAsync(() => svc.timetable(week), [week, fg], peek<ClassSlot[]>(ttKey(week))?.data ?? null);
   const subjectColor = useSubjectColor();
   const courses = peek<AttendanceSummary>('attendance')?.data.courses ?? [];
@@ -31,6 +34,7 @@ export default function Timetable() {
   const selected = dates.find((d) => isoDate(d) === day) ?? dates[0];
   // A new week starts on its Monday; this week starts on today.
   const goWeek = (w: number) => {
+    setDir(w >= week ? 1 : -1);
     setWeek(w);
     setDay(w === 0 ? today : isoDate(monday(w)));
   };
@@ -63,7 +67,7 @@ export default function Timetable() {
           </Press>
         </View>
       }>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 18 }}>
+      <Animated.View key={`w${week}`} entering={pageIn(dir)} style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 18 }}>
         {dates.map((d) => {
           const iso = isoDate(d);
           const active = iso === sel;
@@ -88,7 +92,7 @@ export default function Timetable() {
             </Press>
           );
         })}
-      </View>
+      </Animated.View>
 
       {slots.length > 0 && (
         <Text style={{ fontSize: 13, fontWeight: '800', color: t.textMuted, marginBottom: 10 }}>
@@ -106,13 +110,13 @@ export default function Timetable() {
           <TileText muted style={{ fontSize: 13, marginTop: 2 }}>Nothing scheduled for {selected.toLocaleDateString('en-IN', { weekday: 'long' })}.</TileText>
         </Tile>
       ) : (
-        <View style={{ gap: 12 }}>
-          {slots.map((c) => {
+        <Animated.View key={sel} entering={crossfade} style={{ gap: 12 }}>
+          {slots.map((c, i) => {
             const col = subjectColor(c.courseName);
             const m = matchCourse(courses, c.courseName);
             const live = sel === today && c.start <= hm(now) && hm(now) < c.end;
             return (
-              <View key={c.id} style={{ flexDirection: 'row', gap: 10 }}>
+              <Animated.View key={c.id} entering={enter(i)} style={{ flexDirection: 'row', gap: 10 }}>
                 {/* time rail */}
                 <View style={{ width: 48, paddingTop: 12 }}>
                   <Text style={{ fontSize: 15, fontWeight: '900', color: t.text, fontVariant: ['tabular-nums'] }}>{c.start}</Text>
@@ -133,10 +137,10 @@ export default function Timetable() {
                     </View>
                   )}
                 </Tile>
-              </View>
+              </Animated.View>
             );
           })}
-        </View>
+        </Animated.View>
       )}
     </Page>
   );

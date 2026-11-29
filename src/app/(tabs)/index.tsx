@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Linking, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { peek } from '../../api/cache';
 import { budget, isoDate, svc, ttKey } from '../../api/services';
 import type { AttendanceCourse, AttendanceSummary, ClassSlot } from '../../api/types';
@@ -13,6 +14,7 @@ import { useForeground } from '../../hooks/useForeground';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
 import { markKey, matchCourse, useMarks, withMarks } from '../../store/marks';
 import { useTheme } from '../../theme';
+import { enter, layout, pop } from '../../theme/motion';
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
@@ -79,14 +81,17 @@ export default function Today() {
         </Tile>
       ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 }}>
-          {featured && <Featured c={featured} color={subjectColor(featured.courseName)} status={statusFor(featured)} live={featured.start <= nowHM} mark={marks[markKey(featured)]} onMark={(v) => setMark(markKey(featured), v)} />}
-          {rest.map((c) => (
-            <Small key={c.id} c={c} color={subjectColor(c.courseName)} status={statusFor(c)} started={c.start <= nowHM} mark={marks[markKey(c)]} onMark={(v) => setMark(markKey(c), v)} />
+          {featured && <Animated.View entering={enter(0)} style={{ width: '100%' }}><Featured c={featured} color={subjectColor(featured.courseName)} status={statusFor(featured)} live={featured.start <= nowHM} mark={marks[markKey(featured)]} onMark={(v) => setMark(markKey(featured), v)} /></Animated.View>}
+          {rest.map((c, i) => (
+            <Animated.View key={c.id} entering={enter(i + 1)} style={{ width: '48%' }}>
+            <Small c={c} color={subjectColor(c.courseName)} status={statusFor(c)} started={c.start <= nowHM} mark={marks[markKey(c)]} onMark={(v) => setMark(markKey(c), v)} />
+            </Animated.View>
           ))}
         </View>
       )}
 
       {warn.length > 0 && (
+        <Animated.View entering={enter(todays.length + 1)} layout={layout}>
         <Tile style={{ marginTop: 12 }}>
           <TileText muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>HEADS UP</TileText>
           {warn.map((m) => {
@@ -101,9 +106,11 @@ export default function Today() {
             );
           })}
         </Tile>
+        </Animated.View>
       )}
 
       {!tt.loading && (
+        <Animated.View entering={enter(todays.length + 2)} layout={layout}>
         <Tile
           style={{ marginTop: 12 }}
           onPress={tomorrows.length ? () => setShowTomorrow((v) => !v) : undefined}
@@ -118,19 +125,20 @@ export default function Today() {
             {tomorrows.length > 0 && <Ionicons name={showTomorrow ? 'chevron-up' : 'chevron-down'} size={20} color={t.text} />}
           </View>
           {showTomorrow &&
-            tomorrows.map((c) => {
+            tomorrows.map((c, i) => {
               const col = subjectColor(c.courseName);
               return (
-                <View key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
+                <Animated.View key={c.id} entering={enter(i)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
                   <TileText style={{ width: 44, fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{c.start}</TileText>
                   <Tile color={col} style={{ flex: 1, paddingVertical: 9 }}>
                     <TileText on={col} numberOfLines={1} style={{ fontSize: 14, fontWeight: '800' }}>{c.courseName}</TileText>
                     <TileText on={col} muted numberOfLines={1} style={{ fontSize: 12, fontWeight: '600' }}>{[c.room, c.faculty].filter(Boolean).join(' · ')}</TileText>
                   </Tile>
-                </View>
+                </Animated.View>
               );
             })}
         </Tile>
+        </Animated.View>
       )}
     </Page>
   );
@@ -159,7 +167,7 @@ function Featured({ c, color, status, live, mark, onMark }: { c: ClassSlot; colo
 /** Any other class today: half width, in the subject's colour, status as a badge. */
 function Small({ c, color, status, started, mark, onMark }: { c: ClassSlot; color: TileColor; status: Status; started: boolean; mark?: boolean; onMark: (v: boolean | null) => void }) {
   return (
-    <Tile color={color} style={{ width: '48%' }}>
+    <Tile color={color} style={{ flex: 1 }}>
       <StatusBadge status={status} />
       <TileText on={color} muted style={{ fontSize: 11, fontWeight: '800' }}>
         {c.start}
@@ -184,12 +192,12 @@ function Small({ c, color, status, started, mark, onMark }: { c: ClassSlot; colo
 function Attend({ mark, onMark, on }: { mark?: boolean; onMark: (v: boolean | null) => void; on: TileColor }) {
   if (mark !== undefined)
     return (
-      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+      <Animated.View entering={pop} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
         <TileText on={on} style={{ fontSize: 13, fontWeight: '800' }}>{mark ? '✓ Attended' : '✕ Missed'}</TileText>
         <Press onPress={() => onMark(null)} accessibilityLabel="Undo mark" hitSlop={10}>
           <TileText on={on} muted style={{ fontSize: 13, fontWeight: '700', textDecorationLine: 'underline' }}>Undo</TileText>
         </Press>
-      </View>
+      </Animated.View>
     );
   return (
     <View style={{ flexDirection: 'row', gap: 6 }}>
