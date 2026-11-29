@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { emitSessionExpired } from './diag';
 import { BASE_URL, EP, GATEWAY } from './endpoints';
 
@@ -161,6 +162,7 @@ export async function login(userId: string, password: string): Promise<void> {
     throw new ApiError(res.status, data?.Message ?? data?.message ?? `Sign-in failed (HTTP ${res.status})`);
   }
   await sessionStore.set({ token, refresh: refresh ?? null, studentId: '', userId: uid != null ? String(uid) : null });
+  await SecureStore.setItemAsync(CREDS, JSON.stringify({ userId, password }));
   await bootstrap();
 }
 
@@ -184,32 +186,28 @@ export async function bootstrap(): Promise<string> {
   return '';
 }
 
-async function tryRefresh(): Promise<boolean> {
-  const s = await sessionStore.get();
-  if (!s?.refresh) return false;
-  try {
-    // Original: connectportal headers, body {ClientId, ClientSecret, RefreshToken};
-    // the mobile app never actually has ClientId/Secret, so only RefreshToken is sent.
-    const res = await raw(EP.refreshToken, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        'x-applicationname': 'connectportal',
-        'x-requestfrom': 'mobile',
-      },
-      body: JSON.stringify({ RefreshToken: s.refresh }),
-    });
-    if (!res.ok) return false;
-    const data = await res.json();
-    const token = data?.Item?.tokenInfo?.accessToken ?? data?.access_token;
-    if (!token) return false;
-    const refresh = data?.Item?.tokenInfo?.refreshToken ?? data?.refresh_token ?? s.refresh;
-    await sessionStore.patch({ token, refresh });
-    return true;
-  } catch {
-    return false;
-  }
+// The server's refresh endpoint needs a ClientSecret only the website has, so
+// "refresh" = silently log in again with the credentials saved in the Keychain.
+const CREDS = 'myupesx.creds';
+let relogin: Promise<boolean> | null = null;
+
+function tryRefresh(): Promise<boolean> {
+  // One re-login shared by all requests that hit 401 at the same time.
+  relogin ??= (async () => {
+    try {
+      const saved = await SecureStore.getItemAsync(CREDS);
+      if (!saved) return false;
+      const { userId, password } = JSON.parse(saved);
+      await login(userId, password);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 400) await SecureStore.deleteItemAsync(CREDS); // password changed
+      return false;
+    } finally {
+      relogin = null;
+    }
+  })();
+  return relogin;
 }
 
 export async function forgotPassword(userId: string): Promise<void> {
@@ -258,4 +256,5 @@ export async function logout() {
     }).catch(() => {});
   }
   await sessionStore.clear();
+  await SecureStore.deleteItemAsync(CREDS);
 }
