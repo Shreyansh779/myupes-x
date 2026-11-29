@@ -2,7 +2,7 @@
 
 A faster, friendlier, **unofficial student client** for the UPES SLCM / MyUPES
 portal (`myupes-beta.upes.ac.in`), rebuilt from scratch in **React Native (Expo)**
-with a bold, animated, gen‑Z interface.
+with a bold, animated, interface.
 
 > Independent student project. Not affiliated with or endorsed by UPES.
 > Talks to the same backend the official app uses; you log in with your own
