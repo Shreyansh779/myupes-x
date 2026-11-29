@@ -5,10 +5,22 @@ import { Press } from './Press';
 
 export type TileColor = keyof typeof pastel | 'paper';
 
-/** Status colour for a subject: mint fine, butter can't miss next, rose below 75%. */
-export function statusColor(present: number, total: number): TileColor {
+export type Status = 'ok' | 'edge' | 'below';
+/** below: under 75% · edge: can't miss the next one · ok: has room. */
+export function statusOf(present: number, total: number): Status {
   const b = budget(present, total);
-  return !b.safe ? 'rose' : b.n === 0 ? 'butter' : 'mint';
+  return !b.safe ? 'below' : b.n === 0 ? 'edge' : 'ok';
+}
+
+/** Attendance status, independent of the subject's colour: filled ink = below 75%, outlined = can't miss. */
+export function StatusBadge({ status }: { status: Status }) {
+  if (status === 'ok') return null;
+  const below = status === 'below';
+  return (
+    <View style={{ alignSelf: 'flex-start', borderWidth: 2, borderColor: tileInk, backgroundColor: below ? tileInk : 'transparent', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
+      <Text style={{ fontSize: 10.5, fontWeight: '900', letterSpacing: 0.4, color: below ? '#FFFFFF' : tileInk }}>{below ? 'BELOW 75%' : "CAN'T MISS"}</Text>
+    </View>
+  );
 }
 
 /** The one card of the app: flat fill, ink outline, hard offset shadow in light mode. */

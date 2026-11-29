@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { StaleToast } from '../components/Toast';
 import { AuthProvider } from '../store/auth';
 
 export const unstable_settings = { anchor: '(tabs)' };
@@ -18,6 +19,7 @@ export default function RootLayout() {
               <Stack.Screen name="(tabs)" />
               <Stack.Screen name="login" options={{ animation: 'fade' }} />
             </Stack>
+            <StaleToast />
           </AuthProvider>
         </ErrorBoundary>
       </SafeAreaProvider>

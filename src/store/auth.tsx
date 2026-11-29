@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import * as client from '../api/client';
+import { clearAll, hydrate } from '../api/cache';
 import { onSessionExpired } from '../api/diag';
 import { clearCache } from '../api/services';
 
@@ -18,6 +19,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     (async () => {
+      await hydrate();
       const has = await client.hasSession();
       setSignedIn(has);
       setReady(true);
@@ -39,6 +41,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     clearCache();
+    await clearAll();
     await client.logout();
     setSignedIn(false);
   };

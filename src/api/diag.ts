@@ -41,3 +41,15 @@ export function onSessionExpired(fn: () => void) {
 export function emitSessionExpired() {
   expiredSubs.forEach((s) => s());
 }
+
+// --- "showing old data" toast (refresh failed, cache used) ---
+const staleSubs = new Set<(at: number) => void>();
+export function onStale(fn: (at: number) => void) {
+  staleSubs.add(fn);
+  return () => {
+    staleSubs.delete(fn);
+  };
+}
+export function notifyStale(at: number) {
+  staleSubs.forEach((s) => s(at));
+}

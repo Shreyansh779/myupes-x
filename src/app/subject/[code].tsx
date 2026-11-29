@@ -4,8 +4,9 @@ import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { budget, pct, svc } from '../../api/services';
 import { Press } from '../../components/Press';
-import { statusColor, Tile, TileText } from '../../components/Tile';
+import { StatusBadge, statusOf, Tile, TileText } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
+import { useSubjectColor } from '../../hooks/useSubjectColor';
 import { tileInk, useTheme } from '../../theme';
 
 const day = (iso: string) =>
@@ -18,6 +19,7 @@ export default function Subject() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const { data } = useAsync(() => svc.attendance());
   const c = data?.courses.find((x) => x.courseCode === code);
+  const subjectColor = useSubjectColor();
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg, paddingTop: insets.top }}>
@@ -39,9 +41,10 @@ export default function Subject() {
 
             {(() => {
               const b = budget(c.present, c.total);
-              const color = statusColor(c.present, c.total);
+              const color = subjectColor(c.courseName);
               return (
                 <Tile color={color}>
+                  <StatusBadge status={statusOf(c.present, c.total)} />
                   <TileText on={color} style={{ fontSize: 64, fontWeight: '900', letterSpacing: -2, lineHeight: 66, fontVariant: ['tabular-nums'] }}>{b.n}</TileText>
                   <TileText on={color} style={{ fontSize: 16, fontWeight: '800' }}>
                     {b.safe ? (b.n === 1 ? 'class you can miss' : 'classes you can miss') : `more in a row to reach 75%`}

@@ -1,19 +1,25 @@
 import { router } from 'expo-router';
 import { View } from 'react-native';
+import { peek } from '../../api/cache';
 import { budget, svc } from '../../api/services';
-import type { AttendanceCourse } from '../../api/types';
+import type { AttendanceCourse, AttendanceSummary } from '../../api/types';
 import { Page } from '../../components/Page';
-import { statusColor, Tile, TileText } from '../../components/Tile';
+import { StatusBadge, statusOf, Tile, TileText, type TileColor } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
+import { useForeground } from '../../hooks/useForeground';
+import { useSubjectColor } from '../../hooks/useSubjectColor';
 
 export default function Attendance() {
-  const { data, loading, refreshing, refresh } = useAsync((force) => svc.attendance(force));
+  const fg = useForeground();
+  const { data, loading, refreshing, refresh } = useAsync((force) => svc.attendance(force), [fg], peek<AttendanceSummary>('attendance')?.data ?? null);
+  const subjectColor = useSubjectColor();
   // Every subject needs 75% on its own, so the one closest to the line comes first.
   const courses = [...(data?.courses ?? [])].sort((a, b) => a.present * b.total - b.present * a.total);
-  const below = courses.filter((c) => !budget(c.present, c.total).safe).length;
+  const below = courses.filter((c) => statusOf(c.present, c.total) === 'below').length;
+  const edge = courses.filter((c) => statusOf(c.present, c.total) === 'edge').length;
   const eyebrow = !courses.length
     ? 'Every subject needs 75%'
-    : `${courses.length} subjects · ${below ? `${below} below 75%` : 'all above 75%'}`;
+    : [`${courses.length} subjects`, below ? `${below} below 75%` : 'all above 75%', edge ? `${edge} can't miss` : ''].filter(Boolean).join(' · ');
 
   return (
     <Page eyebrow={eyebrow} title="Attendance" refreshing={refreshing} onRefresh={refresh}>
@@ -24,7 +30,7 @@ export default function Attendance() {
       ) : courses.length ? (
         <View style={{ gap: 12 }}>
           {courses.map((c) => (
-            <Row key={c.courseCode} c={c} />
+            <Row key={c.courseCode} c={c} color={subjectColor(c.courseName)} />
           ))}
         </View>
       ) : (
@@ -36,18 +42,19 @@ export default function Attendance() {
   );
 }
 
-function Row({ c }: { c: AttendanceCourse }) {
+function Row({ c, color }: { c: AttendanceCourse; color: TileColor }) {
   const b = budget(c.present, c.total);
-  const color = statusColor(c.present, c.total);
+  const status = statusOf(c.present, c.total);
   return (
     <Tile
       color={color}
       label={`${c.courseName}, ${b.safe ? `can miss ${b.n}` : `must attend ${b.n}`}, ${c.percent} percent`}
       onPress={() => router.push({ pathname: '/subject/[code]', params: { code: c.courseCode } })}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <StatusBadge status={status} />
           <TileText on={color} style={{ fontSize: 16, fontWeight: '800', letterSpacing: -0.2 }}>{c.courseName}</TileText>
-          <TileText on={color} muted style={{ fontSize: 13, fontWeight: '700', marginTop: 4 }}>
+          <TileText on={color} muted style={{ fontSize: 13, fontWeight: '700' }}>
             {c.percent}% · {c.present} of {c.total}
           </TileText>
         </View>

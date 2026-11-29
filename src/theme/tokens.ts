@@ -4,12 +4,18 @@
  * light/dark setting.
  */
 
-/** Tile fills. Text on a pastel tile is always `tileInk`. Colour = status. */
+/** Subject colours: each subject keeps one of these on every screen. Text on them is `tileInk`. */
 export const pastel = {
-  mint: '#BFEBD2', // fine: can miss at least one
-  butter: '#FFE68F', // can't miss the next one
-  rose: '#FFC2CF', // below 75%
-  sky: '#C4E1FF', // neutral class tile
+  peach: '#FFCFAE',
+  sky: '#C4E1FF',
+  mint: '#BFEBD2',
+  butter: '#FFE68F',
+  rose: '#FFC2CF',
+  lilac: '#DCD3FF',
+  sage: '#D9EBB3',
+  aqua: '#B5EAE6',
+  sand: '#EBDDC6',
+  powder: '#D3DAE8',
 } as const;
 export const tileInk = '#111111';
 

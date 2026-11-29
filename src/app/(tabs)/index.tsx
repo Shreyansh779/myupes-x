@@ -1,12 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Linking, View } from 'react-native';
-import { budget, isoDate, svc } from '../../api/services';
-import type { AttendanceCourse, ClassSlot } from '../../api/types';
+import { peek } from '../../api/cache';
+import { budget, isoDate, svc, ttKey } from '../../api/services';
+import type { AttendanceCourse, AttendanceSummary, ClassSlot } from '../../api/types';
 import { Page } from '../../components/Page';
 import { Press } from '../../components/Press';
-import { PillButton, statusColor, Tile, TileText, type TileColor } from '../../components/Tile';
+import { PillButton, StatusBadge, statusOf, Tile, TileText, type Status, type TileColor } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
+import { useForeground } from '../../hooks/useForeground';
+import { useSubjectColor } from '../../hooks/useSubjectColor';
 import { markKey, matchCourse, useMarks, withMarks } from '../../store/marks';
 import { useTheme } from '../../theme';
 
@@ -21,8 +25,12 @@ export default function Today() {
   const tomorrow = isoDate(tomorrowDate);
 
   // This week + next, so "tomorrow" works on a Sunday too.
-  const tt = useAsync(async () => [...(await svc.timetable(0)), ...(await svc.timetable(1))]);
-  const att = useAsync((force) => svc.attendance(force));
+  const fg = useForeground(); // refetch every time the app is opened
+  const cachedTT = [...(peek<ClassSlot[]>(ttKey(0))?.data ?? []), ...(peek<ClassSlot[]>(ttKey(1))?.data ?? [])];
+  const tt = useAsync(async () => [...(await svc.timetable(0)), ...(await svc.timetable(1))], [fg], cachedTT.length ? cachedTT : null);
+  const att = useAsync((force) => svc.attendance(force), [fg], peek<AttendanceSummary>('attendance')?.data ?? null);
+  const subjectColor = useSubjectColor();
+  const [showTomorrow, setShowTomorrow] = useState(false);
   const { marks, setMark } = useMarks();
 
   const todays = (tt.data ?? []).filter((c) => c.date === today).sort((a, b) => a.start.localeCompare(b.start));
@@ -35,9 +43,9 @@ export default function Today() {
     const m = matchCourse(att.data?.courses ?? [], c.courseName);
     return m && withMarks(m, todays, marks);
   };
-  const colorFor = (c: ClassSlot): TileColor => {
+  const statusFor = (c: ClassSlot): Status => {
     const m = courseFor(c);
-    return m ? statusColor(m.present, m.total) : 'sky';
+    return m ? statusOf(m.present, m.total) : 'ok';
   };
 
   // Subjects on today's list that can't take another absence.
@@ -71,33 +79,57 @@ export default function Today() {
         </Tile>
       ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 }}>
-          {featured && <Featured c={featured} live={featured.start <= nowHM} mark={marks[markKey(featured)]} onMark={(v) => setMark(markKey(featured), v)} />}
+          {featured && <Featured c={featured} color={subjectColor(featured.courseName)} status={statusFor(featured)} live={featured.start <= nowHM} mark={marks[markKey(featured)]} onMark={(v) => setMark(markKey(featured), v)} />}
           {rest.map((c) => (
-            <Small key={c.id} c={c} color={colorFor(c)} started={c.start <= nowHM} mark={marks[markKey(c)]} onMark={(v) => setMark(markKey(c), v)} />
+            <Small key={c.id} c={c} color={subjectColor(c.courseName)} status={statusFor(c)} started={c.start <= nowHM} mark={marks[markKey(c)]} onMark={(v) => setMark(markKey(c), v)} />
           ))}
         </View>
       )}
 
       {warn.length > 0 && (
-        <Tile color={warn.some((m) => !budget(m.present, m.total).safe) ? 'rose' : 'butter'} style={{ marginTop: 12 }}>
-          <TileText on="butter" muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>HEADS UP</TileText>
+        <Tile style={{ marginTop: 12 }}>
+          <TileText muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>HEADS UP</TileText>
           {warn.map((m) => {
             const b = budget(m.present, m.total);
             return (
-              <TileText key={m.courseCode} on="butter" style={{ fontSize: 15, fontWeight: '800', marginTop: 4 }}>
-                {b.safe ? `Can't miss ${m.courseName}` : `${m.courseName}: attend the next ${b.n}`}
-              </TileText>
+              <View key={m.courseCode} style={{ marginTop: 8, gap: 4 }}>
+                <StatusBadge status={statusOf(m.present, m.total)} />
+                <TileText style={{ fontSize: 15, fontWeight: '800' }}>
+                  {b.safe ? `Can't miss ${m.courseName}` : `${m.courseName}: attend the next ${b.n}`}
+                </TileText>
+              </View>
             );
           })}
         </Tile>
       )}
 
       {!tt.loading && (
-        <Tile style={{ marginTop: 12 }}>
-          <TileText muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>TOMORROW</TileText>
-          <TileText style={{ fontSize: 15, fontWeight: '800', marginTop: 3 }}>
-            {tomorrows.length ? `${tomorrows.length} class${tomorrows.length > 1 ? 'es' : ''} · first at ${tomorrows[0].start}` : 'No classes'}
-          </TileText>
+        <Tile
+          style={{ marginTop: 12 }}
+          onPress={tomorrows.length ? () => setShowTomorrow((v) => !v) : undefined}
+          label={showTomorrow ? "Hide tomorrow's classes" : "Show tomorrow's classes"}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flex: 1 }}>
+              <TileText muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>TOMORROW</TileText>
+              <TileText style={{ fontSize: 15, fontWeight: '800', marginTop: 3 }}>
+                {tomorrows.length ? `${tomorrows.length} class${tomorrows.length > 1 ? 'es' : ''} · first at ${tomorrows[0].start}` : 'No classes'}
+              </TileText>
+            </View>
+            {tomorrows.length > 0 && <Ionicons name={showTomorrow ? 'chevron-up' : 'chevron-down'} size={20} color={t.text} />}
+          </View>
+          {showTomorrow &&
+            tomorrows.map((c) => {
+              const col = subjectColor(c.courseName);
+              return (
+                <View key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
+                  <TileText style={{ width: 44, fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{c.start}</TileText>
+                  <Tile color={col} style={{ flex: 1, paddingVertical: 9 }}>
+                    <TileText on={col} numberOfLines={1} style={{ fontSize: 14, fontWeight: '800' }}>{c.courseName}</TileText>
+                    <TileText on={col} muted numberOfLines={1} style={{ fontSize: 12, fontWeight: '600' }}>{[c.room, c.faculty].filter(Boolean).join(' · ')}</TileText>
+                  </Tile>
+                </View>
+              );
+            })}
         </Tile>
       )}
     </Page>
@@ -105,28 +137,30 @@ export default function Today() {
 }
 
 /** The class happening now (or next): the big tile, with Join for online classes. */
-function Featured({ c, live, mark, onMark }: { c: ClassSlot; live: boolean; mark?: boolean; onMark: (v: boolean | null) => void }) {
+function Featured({ c, color, status, live, mark, onMark }: { c: ClassSlot; color: TileColor; status: Status; live: boolean; mark?: boolean; onMark: (v: boolean | null) => void }) {
   return (
-    <Tile style={{ width: '100%' }}>
-      <TileText muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>
+    <Tile color={color} style={{ width: '100%' }}>
+      <StatusBadge status={status} />
+      <TileText on={color} muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>
         {live ? 'NOW' : 'NEXT'} · {c.start}–{c.end}
       </TileText>
-      <TileText style={{ fontSize: 19, fontWeight: '900', marginTop: 3, letterSpacing: -0.3 }}>{c.courseName}</TileText>
-      <TileText muted style={{ fontSize: 13, fontWeight: '600', marginTop: 2 }}>
+      <TileText on={color} style={{ fontSize: 19, fontWeight: '900', marginTop: 3, letterSpacing: -0.3 }}>{c.courseName}</TileText>
+      <TileText on={color} muted style={{ fontSize: 13, fontWeight: '600', marginTop: 2 }}>
         {[c.room, c.faculty].filter(Boolean).join(' · ')}
       </TileText>
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, alignItems: 'center' }}>
         {c.link && <PillButton filled label="Join class ↗" a11y={`Join ${c.courseName} online`} onPress={() => Linking.openURL(c.link!)} />}
-        {live && <Attend mark={mark} onMark={onMark} on="paper" />}
+        {live && <Attend mark={mark} onMark={onMark} on={color} />}
       </View>
     </Tile>
   );
 }
 
-/** Any other class today: half width, coloured by that subject's status. */
-function Small({ c, color, started, mark, onMark }: { c: ClassSlot; color: TileColor; started: boolean; mark?: boolean; onMark: (v: boolean | null) => void }) {
+/** Any other class today: half width, in the subject's colour, status as a badge. */
+function Small({ c, color, status, started, mark, onMark }: { c: ClassSlot; color: TileColor; status: Status; started: boolean; mark?: boolean; onMark: (v: boolean | null) => void }) {
   return (
     <Tile color={color} style={{ width: '48%' }}>
+      <StatusBadge status={status} />
       <TileText on={color} muted style={{ fontSize: 11, fontWeight: '800' }}>
         {c.start}
       </TileText>

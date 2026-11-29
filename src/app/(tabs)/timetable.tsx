@@ -1,39 +1,46 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
-import { isoDate, svc } from '../../api/services';
+import { peek } from '../../api/cache';
+import { isoDate, monday, svc, ttKey } from '../../api/services';
+import type { AttendanceSummary, ClassSlot } from '../../api/types';
 import { Page } from '../../components/Page';
 import { Press } from '../../components/Press';
-import { PillButton, Tile, TileText } from '../../components/Tile';
+import { PillButton, StatusBadge, statusOf, Tile, TileText } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
+import { useForeground } from '../../hooks/useForeground';
+import { useSubjectColor } from '../../hooks/useSubjectColor';
+import { matchCourse } from '../../store/marks';
 import { radius, useTheme } from '../../theme';
 
-/** The 7 dates (Mon..Sun) of the week `offset` weeks from this one. */
-function weekDates(offset: number) {
-  const mon = new Date();
-  mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7) + offset * 7);
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(mon);
-    d.setDate(mon.getDate() + i);
-    return d;
-  });
-}
+const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
 export default function Timetable() {
   const t = useTheme();
+  const fg = useForeground();
   const [week, setWeek] = useState(0);
-  const { data, loading, refreshing, refresh } = useAsync(() => svc.timetable(week), [week]);
-  const dates = weekDates(week);
-  const today = isoDate(new Date());
+  const { data, loading, refreshing, refresh } = useAsync(() => svc.timetable(week), [week, fg], peek<ClassSlot[]>(ttKey(week))?.data ?? null);
+  const subjectColor = useSubjectColor();
+  const courses = peek<AttendanceSummary>('attendance')?.data.courses ?? [];
+
+  const mon = monday(week);
+  const dates = Array.from({ length: 7 }, (_, i) => new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i));
+  const now = new Date();
+  const today = isoDate(now);
   const [day, setDay] = useState(today);
   // Paging weeks keeps the same weekday selected.
   const selected = dates.find((d) => isoDate(d) === day) ?? dates[(new Date(`${day}T00:00:00`).getDay() + 6) % 7];
   const sel = isoDate(selected);
   const slots = (data ?? []).filter((c) => c.date === sel).sort((a, b) => a.start.localeCompare(b.start));
   const fmt = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  const classesOn = (iso: string) => (data ?? []).filter((c) => c.date === iso).length;
 
   return (
-    <Page eyebrow={week === 0 ? 'This week' : `${fmt(dates[0])} – ${fmt(dates[6])}`} title="Timetable" refreshing={refreshing} onRefresh={refresh}
+    <Page
+      eyebrow={week === 0 ? 'This week' : `${fmt(dates[0])} – ${fmt(dates[6])}`}
+      title="Timetable"
+      refreshing={refreshing}
+      onRefresh={refresh}
       right={
         <View style={{ flexDirection: 'row', gap: 4 }}>
           <Press onPress={() => setWeek(week - 1)} accessibilityLabel="Previous week" hitSlop={8} style={{ padding: 6 }}>
@@ -44,12 +51,13 @@ export default function Timetable() {
           </Press>
         </View>
       }>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 18 }}>
         {dates.map((d) => {
           const iso = isoDate(d);
           const active = iso === sel;
+          const n = classesOn(iso);
           return (
-            <Press key={iso} onPress={() => setDay(iso)} accessibilityLabel={d.toDateString()} accessibilityState={{ selected: active }}>
+            <Press key={iso} onPress={() => setDay(iso)} accessibilityLabel={`${d.toDateString()}, ${n} classes`} accessibilityState={{ selected: active }}>
               <View
                 style={{
                   width: 44, paddingVertical: 8, borderRadius: radius.md, alignItems: 'center',
@@ -58,11 +66,23 @@ export default function Timetable() {
                 }}>
                 <Text style={{ fontSize: 11, fontWeight: '700', color: active ? t.tintOn : t.textMuted }}>{d.toLocaleDateString('en-US', { weekday: 'short' })}</Text>
                 <Text style={{ fontSize: 17, fontWeight: '900', color: active ? t.tintOn : t.text }}>{d.getDate()}</Text>
+                {/* one dot per class, up to 4 */}
+                <View style={{ flexDirection: 'row', gap: 2, height: 4, marginTop: 4 }}>
+                  {Array.from({ length: Math.min(n, 4) }, (_, i) => (
+                    <View key={i} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: active ? t.tintOn : t.textMuted }} />
+                  ))}
+                </View>
               </View>
             </Press>
           );
         })}
       </View>
+
+      {slots.length > 0 && (
+        <Text style={{ fontSize: 13, fontWeight: '800', color: t.textMuted, marginBottom: 10 }}>
+          {selected.toLocaleDateString('en-IN', { weekday: 'long' })} · {slots.length} class{slots.length > 1 ? 'es' : ''} · {slots[0].start}–{slots[slots.length - 1].end}
+        </Text>
+      )}
 
       {loading ? (
         <Tile>
@@ -71,23 +91,49 @@ export default function Timetable() {
       ) : slots.length === 0 ? (
         <Tile>
           <TileText style={{ fontSize: 16, fontWeight: '800' }}>No classes</TileText>
+          <TileText muted style={{ fontSize: 13, marginTop: 2 }}>Nothing scheduled for {selected.toLocaleDateString('en-IN', { weekday: 'long' })}.</TileText>
         </Tile>
       ) : (
         <View style={{ gap: 12 }}>
-          {slots.map((c) => (
-            <Tile key={c.id}>
-              <TileText muted style={{ fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{c.start} – {c.end}</TileText>
-              <TileText style={{ fontSize: 16, fontWeight: '800', marginTop: 3 }}>{c.courseName}</TileText>
-              <TileText muted style={{ fontSize: 13, fontWeight: '600', marginTop: 2 }}>{[c.room, c.faculty].filter(Boolean).join(' · ')}</TileText>
-              {c.link && (
-                <View style={{ flexDirection: 'row', marginTop: 10 }}>
-                  <PillButton filled label="Join class ↗" a11y={`Join ${c.courseName} online`} onPress={() => Linking.openURL(c.link!)} />
+          {slots.map((c) => {
+            const col = subjectColor(c.courseName);
+            const m = matchCourse(courses, c.courseName);
+            const live = sel === today && c.start <= hm(now) && hm(now) < c.end;
+            return (
+              <View key={c.id} style={{ flexDirection: 'row', gap: 10 }}>
+                {/* time rail */}
+                <View style={{ width: 48, paddingTop: 12 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '900', color: t.text, fontVariant: ['tabular-nums'] }}>{c.start}</Text>
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: t.textMuted, fontVariant: ['tabular-nums'] }}>{c.end}</Text>
                 </View>
-              )}
-            </Tile>
-          ))}
+                <Tile color={col} style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                    {live && <Tag label="NOW" />}
+                    {m && <StatusBadge status={statusOf(m.present, m.total)} />}
+                  </View>
+                  <TileText on={col} style={{ fontSize: 16, fontWeight: '800', marginTop: live || (m && statusOf(m.present, m.total) !== 'ok') ? 6 : 0 }}>{c.courseName}</TileText>
+                  <TileText on={col} muted style={{ fontSize: 13, fontWeight: '600', marginTop: 3 }}>
+                    {[c.room, c.faculty].filter(Boolean).join(' · ')}
+                  </TileText>
+                  {c.link && (
+                    <View style={{ flexDirection: 'row', marginTop: 10 }}>
+                      <PillButton filled label="Join class ↗" a11y={`Join ${c.courseName} online`} onPress={() => Linking.openURL(c.link!)} />
+                    </View>
+                  )}
+                </Tile>
+              </View>
+            );
+          })}
         </View>
       )}
     </Page>
+  );
+}
+
+function Tag({ label }: { label: string }) {
+  return (
+    <View style={{ backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: '#111111', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
+      <Text style={{ fontSize: 10.5, fontWeight: '900', letterSpacing: 0.4, color: '#111111' }}>{label}</Text>
+    </View>
   );
 }

@@ -1,15 +1,26 @@
 import { api, bootstrap, sessionStore } from './client';
-import { clearFailure, reportFailure } from './diag';
+import { peek, put } from './cache';
+import { clearFailure, notifyStale, reportFailure } from './diag';
 import { EP } from './endpoints';
 import type { AttendanceSummary, ClassSlot, Session, StudentInfo } from './types';
 
-/** Run a live call; on failure record why (shown on Home) and return the empty fallback. */
-async function liveOr<T>(what: string, fallback: T, fn: () => Promise<T>): Promise<T> {
+/**
+ * Run a live call. Success is saved to the on-phone cache. On failure, the last
+ * cached copy is returned (with a toast saying it is old); with no copy, the
+ * failure is shown on screen and the empty fallback returned.
+ */
+async function liveOr<T>(what: string, key: string, fallback: T, fn: () => Promise<T>): Promise<T> {
   try {
     const v = await fn();
+    put(key, v);
     clearFailure(what);
     return v;
   } catch (e) {
+    const old = peek<T>(key);
+    if (old) {
+      notifyStale(old.at);
+      return old.data;
+    }
     reportFailure(what, e);
     return fallback;
   }
@@ -41,6 +52,15 @@ const slotDate = (v: any) => {
   const m = String(v ?? '').match(/(\d{4})-([A-Za-z]{3})-(\d{1,2})/);
   return m ? `${m[1]}-${String(MONTHS.indexOf(m[2]) + 1).padStart(2, '0')}-${m[3].padStart(2, '0')}` : String(v ?? '').slice(0, 10);
 };
+
+/** Monday of the week `offset` weeks from now. */
+export function monday(offset = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + offset * 7);
+  return d;
+}
+/** Cache key of a timetable week; screens use it to paint cached data first. */
+export const ttKey = (offset: number) => `tt:${isoDate(monday(offset))}`;
 
 /** Percent rounded DOWN, so 74.9 never shows as 75. */
 export const pct = (present: number, total: number) => (total ? Math.floor((present * 100) / total) : 0);
@@ -77,7 +97,7 @@ const EMPTY_STUDENT: StudentInfo = {
 
 export const svc = {
   profile: () =>
-    liveOr<StudentInfo>('Profile', EMPTY_STUDENT, async () => {
+    liveOr<StudentInfo>('Profile', 'profile', EMPTY_STUDENT, async () => {
       const r = await api<any>(EP.studentLoginBasicInfo);
       const it = r?.Items?.[0] ?? r?.Item ?? r;
       if (!it) return EMPTY_STUDENT;
@@ -98,7 +118,7 @@ export const svc = {
 
   /** Cached so Today, Attendance and a subject page share one read; pass true to refetch. */
   attendance: (force = false): Promise<AttendanceSummary> =>
-    (attCache = !force && attCache ? attCache : liveOr<AttendanceSummary>('Attendance', { overallPercent: 0, courses: [] }, async () => {
+    (attCache = !force && attCache ? attCache : liveOr<AttendanceSummary>('Attendance', 'attendance', { overallPercent: 0, courses: [] }, async () => {
       const { studentId } = await ids();
       // Per-subject register: term + course list from the dropdown, then every
       // course in one summary call (same flow as the attendance-ios-app).
@@ -109,6 +129,7 @@ export const svc = {
           body: { StudentUniqueID: studentId, IsAttendance: true },
         });
       } catch (e) {
+        if (peek('attendance')) throw e; // a cached per-subject copy beats an overall-only one
         // Keep the dashboard's overall % rather than showing nothing.
         reportFailure('Attendance by subject', e);
         const d = await api<any>(EP.studentAttendanceSummary, {
@@ -160,18 +181,17 @@ export const svc = {
     })),
 
   timetable: (weekOffset = 0) =>
-    liveOr<ClassSlot[]>('Timetable', [], async () => {
+    liveOr<ClassSlot[]>('Timetable', ttKey(weekOffset), [], async () => {
       const { studentId } = await ids();
-      const monday = new Date();
-      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7) + weekOffset * 7);
-      const sunday = new Date(monday);
-      sunday.setDate(monday.getDate() + 6);
+      const mon = monday(weekOffset);
+      const sunday = new Date(mon);
+      sunday.setDate(mon.getDate() + 6);
       const r = await api<any>(EP.timetable, {
         method: 'POST',
         body: {
           ActivityCode: 'studentdashboard',
           TimeTableContextDetails: {
-            SlotStartDate: fmtDate(monday),
+            SlotStartDate: fmtDate(mon),
             SlotEndDate: fmtDate(sunday),
             StudentCode: studentId,
           },
