@@ -164,8 +164,8 @@ function rawContents(courseId: number): Promise<any[]> {
 export async function courseContents(courseId: number): Promise<LmsSection[]> {
   const sections = await rawContents(courseId);
   return sections
-    // A delegated "subsection" section is reached through its subsection row, so don't list it twice.
-    .filter((s) => s.component !== 'mod_subsection')
+    // Delegated sections (any that carry a component) are reached through their subsection row — don't list them twice.
+    .filter((s) => !s.component)
     .map((s) => ({
       id: s.id,
       name: cleanName(s.name || 'Section'),
@@ -174,6 +174,8 @@ export async function courseContents(courseId: number): Promise<LmsSection[]> {
     .filter((s) => s.modules.length);
 }
 
+export type LmsFile = { name: string; url: string };
+export type ModuleChild = { id: number; name: string; kind: string; files: LmsFile[] };
 export type ModuleDetail = {
   name: string;
   kind: string;
@@ -181,9 +183,9 @@ export type ModuleDetail = {
   due: number | null;
   status: string | null; // assignment submission status
   grade: string | null;
-  files: { name: string; url: string }[]; // instruction docs
-  submitted: { name: string; url: string }[]; // files you submitted
-  children: { id: number; name: string; kind: string }[]; // sub-activities (subsection / folder)
+  files: LmsFile[]; // instruction docs
+  submitted: LmsFile[]; // files you submitted
+  children: ModuleChild[]; // sub-activities (subsection / folder)
   externalUrl: string | null;
 };
 
@@ -196,19 +198,36 @@ export async function moduleDetail(courseId: number, cmid: number): Promise<Modu
   let due: number | null = null;
   let status: string | null = null;
   let files = m?.files ?? [];
-  let submitted: { name: string; url: string }[] = [];
+  let submitted: LmsFile[] = [];
   let grade: string | null = null;
-  let children: { id: number; name: string; kind: string }[] = [];
+  let children: ModuleChild[] = [];
   const externalUrl = m?.kind === 'url' ? m.files[0]?.url ?? m.url : null;
 
   if (m?.kind === 'subsection') {
-    // Its content is a separate section whose itemid points back to this module.
-    const sub = sections.find((s) => s.component === 'mod_subsection' && Number(s.itemid) === cmid);
+    // Content is a separate "delegated" section. It links back by itemid = the module's
+    // instance (not its cmid); fall back to matching by name if the ids don't line up.
+    const delegated = sections.filter((s) => s.component); // only delegated sections carry a component
+    const sub =
+      delegated.find((s) => raw?.instance != null && Number(s.itemid) === Number(raw.instance)) ??
+      delegated.find((s) => cleanName(s.name || '') === cleanName(raw?.name || '')) ??
+      null;
     children = (sub?.modules ?? [])
       .filter((x: any) => x.modname !== 'label')
-      .map((x: any) => ({ id: x.id, name: cleanName(x.name), kind: x.modname }));
+      .map((x: any) => {
+        const mm = mapModule(x);
+        return { id: mm.id, name: mm.name, kind: mm.kind, files: mm.files };
+      });
   } else if (m?.kind === 'folder') {
     // Folder content is its files (already in `files`); nothing else to fetch.
+  } else if (m?.kind === 'page') {
+    try {
+      const r = await call<{ pages: any[] }>('mod_page_get_pages_by_courses', { courseids: [courseId] });
+      const pg = r?.pages?.find((p) => p.coursemodule === cmid);
+      if (pg?.content) intro = htmlToText(pg.content) || intro;
+      files = [...files, ...pluginFiles(pg?.contentfiles)];
+    } catch {
+      /* best-effort */
+    }
   } else if (m?.kind === 'assign') {
     try {
       const r = await call<{ courses: { assignments: any[] }[] }>('mod_assign_get_assignments', { courseids: [courseId] });

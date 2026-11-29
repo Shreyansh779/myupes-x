@@ -109,19 +109,22 @@ export default function Item() {
 
             {data.children.length > 0 && (
               <Tile style={{ paddingVertical: 4 }}>
-                {data.children.map((c, i) => (
-                  <Press
-                    key={c.id}
-                    onPress={() => router.push({ pathname: '/item/[cmid]', params: { cmid: String(c.id), courseId, title: c.name } })}
-                    accessibilityRole="button"
-                    accessibilityLabel={c.name}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.outline }}>
-                      <Ionicons name="document-outline" size={20} color={t.text} />
-                      <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{c.name}</TileText>
-                      <Ionicons name="chevron-forward" size={18} color={t.textFaint} />
-                    </View>
-                  </Press>
-                ))}
+                {data.children.map((c, i) => {
+                  const directFile = c.files.length === 1 && c.kind !== 'subsection' && c.kind !== 'folder';
+                  return (
+                    <Press
+                      key={c.id}
+                      onPress={() => (directFile ? openFile(c.files[0].url) : router.push({ pathname: '/item/[cmid]', params: { cmid: String(c.id), courseId, title: c.name } }))}
+                      accessibilityRole="button"
+                      accessibilityLabel={c.name}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.outline }}>
+                        <Ionicons name={directFile ? 'document-outline' : c.kind === 'subsection' ? 'folder-outline' : 'chevron-forward-circle-outline'} size={20} color={t.text} />
+                        <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{c.name}</TileText>
+                        <Ionicons name={directFile ? 'download-outline' : 'chevron-forward'} size={18} color={t.textFaint} />
+                      </View>
+                    </Press>
+                  );
+                })}
               </Tile>
             )}
 
