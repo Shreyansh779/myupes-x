@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
+import { useSyncExternalStore } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getFailures, subscribeFailures } from '../../api/diag';
 import { svc } from '../../api/services';
-import { GlassCard } from '../../components/GlassCard';
 import { SectionTitle } from '../../components/common';
 import { Press } from '../../components/Press';
 import { ProgressRing } from '../../components/ProgressRing';
@@ -42,14 +43,22 @@ export default function Home() {
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      {/* header gradient */}
-      <LinearGradient colors={gradients.brand} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 260, borderBottomLeftRadius: 36, borderBottomRightRadius: 36 }} />
-
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 14, paddingHorizontal: 18, paddingBottom: 130 }}
+        contentContainerStyle={{ paddingTop: insets.top + 14, paddingHorizontal: 18, paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#fff" />}>
+
+        {/* Pink header lives INSIDE the scroll content so it moves with it; it
+            extends 1000pt upward so pull-to-refresh overscroll stays pink. */}
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute', left: 0, right: 0, top: -1000, height: 1000 + insets.top + 150,
+            backgroundColor: gradients.brand[0], borderBottomLeftRadius: 36, borderBottomRightRadius: 36,
+          }}
+        />
+
+        <FailureBanner />
 
         {/* greeting row */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
@@ -71,7 +80,7 @@ export default function Home() {
 
         {/* hero stat card */}
         <Animated.View entering={FadeInDown.springify()}>
-          <GlassCard pad={18} intensity={70}>
+          <View style={{ padding: 18, borderRadius: radius.lg, backgroundColor: t.cardSolid, borderWidth: 1, borderColor: t.outline }}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <View style={{ flex: 1, gap: 10 }}>
                 <Text style={{ fontSize: 13, color: t.textMuted, fontWeight: '700' }}>OVERALL ATTENDANCE</Text>
@@ -95,7 +104,7 @@ export default function Home() {
                 <Skeleton w={112} h={112} r={56} />
               )}
             </View>
-          </GlassCard>
+          </View>
         </Animated.View>
 
         {/* quick links */}
@@ -148,6 +157,24 @@ export default function Home() {
         </View>
 
       </ScrollView>
+    </View>
+  );
+}
+
+/** Shows which live calls failed and why, so an empty screen is never silent. */
+function FailureBanner() {
+  const t = useTheme();
+  const failures = useSyncExternalStore(subscribeFailures, getFailures);
+  if (!failures.length) return null;
+  return (
+    <View style={{ backgroundColor: t.cardSolid, borderRadius: 14, padding: 12, marginBottom: 14, borderWidth: 1, borderColor: t.danger, gap: 4 }}>
+      <Text style={{ color: t.danger, fontWeight: '800', fontSize: 13 }}>Couldn't load live data</Text>
+      {failures.map((f) => (
+        <Text key={f.what} style={{ color: t.textMuted, fontSize: 12 }} selectable>
+          {f.what}: {f.message}
+        </Text>
+      ))}
+      <Text style={{ color: t.textFaint, fontSize: 11 }}>Pull down to retry.</Text>
     </View>
   );
 }

@@ -87,7 +87,7 @@ export default function Profile() {
             </View>
           </Press>
 
-          <Text style={{ textAlign: 'center', color: t.textFaint, fontSize: 12, marginTop: 20 }}>MyUPES‑X · v1.0.0</Text>
+          <Text style={{ textAlign: 'center', color: t.textFaint, fontSize: 12, marginTop: 20 }}>MyUPES‑X · v1.0.0 · build {process.env.EXPO_PUBLIC_BUILD_SHA ?? 'dev'}</Text>
           <Text style={{ textAlign: 'center', color: t.textFaint, fontSize: 11, marginTop: 2 }}>Unofficial student client</Text>
         </View>
       </ScrollView>

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import * as client from '../api/client';
+import { onSessionExpired } from '../api/diag';
 
 type AuthState = {
   ready: boolean;
@@ -25,6 +26,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!ok) setSignedIn(false);
       }
     })();
+    // Any API call that hits an unrecoverable 401 sends us back to login.
+    return onSessionExpired(() => setSignedIn(false));
   }, []);
 
   const signIn = async (userId: string, password: string) => {

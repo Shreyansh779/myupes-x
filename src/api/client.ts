@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { emitSessionExpired } from './diag';
 import { BASE_URL, EP, GATEWAY } from './endpoints';
 
 /**
@@ -82,11 +83,23 @@ export async function api<T>(
       body: opts.body != null ? JSON.stringify(opts.body) : undefined,
       signal: t.signal,
     });
-    if (res.status === 401 && opts.retry !== false && (await tryRefresh())) {
-      return api<T>(path, { ...opts, retry: false });
+    if (res.status === 401 && opts.retry !== false) {
+      if (await tryRefresh()) return api<T>(path, { ...opts, retry: false });
+      // Token is dead and can't be refreshed -> back to the login screen.
+      await sessionStore.clear();
+      emitSessionExpired();
     }
-    if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status} on ${path}`);
     const text = await res.text();
+    if (!res.ok) {
+      let msg = '';
+      try {
+        const j = JSON.parse(text);
+        msg = j?.Message ?? j?.message ?? j?.title ?? '';
+      } catch {
+        msg = text.slice(0, 120);
+      }
+      throw new ApiError(res.status, `HTTP ${res.status} on ${path}${msg ? ` — ${msg}` : ''}`);
+    }
     return (text ? JSON.parse(text) : null) as T;
   } finally {
     t.done();
@@ -124,60 +137,76 @@ function deepFindStr(obj: any, re: RegExp, depth = 0): string | null {
 
 /** Native login, exactly like the original app. Throws ApiError on bad creds. */
 export async function login(userId: string, password: string): Promise<void> {
+  // Byte-for-byte what the original app sends (postUsingUrlEncoded in the
+  // decompiled bundle): JSON string body with a form-urlencoded content type.
   const res = await raw(EP.token, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
       Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      Pragma: 'no-cache',
+      Expires: '0',
       'x-applicationname': 'oneportal',
       'x-requestfrom': 'mobile',
     },
-    body: JSON.stringify({ UserId: userId.trim(), Password: password, Captcha: '-' }),
+    body: JSON.stringify({ UserId: userId.replace(/\s/g, ''), Password: password, Captcha: '-' }),
   });
   const data = await res.json().catch(() => ({}));
-  // Token may be top-level (access_token) or nested (e.g. Item.access_token / AccessToken).
-  const token = deepFindStr(data, /^access[_]?token$/i) ?? deepFindStr(data, /access.?token/i);
-  const refresh = deepFindStr(data, /^refresh[_]?token$/i) ?? deepFindStr(data, /refresh.?token/i);
+  // Original reads Item.Identity.AccessToken / RefreshToken and Item.UserInfo.UserId.
+  const id = data?.Item?.Identity;
+  const token = id?.AccessToken ?? deepFindStr(data, /^access[_]?token$/i);
+  const refresh = id?.RefreshToken ?? deepFindStr(data, /^refresh[_]?token$/i);
+  const uid = data?.Item?.UserInfo?.UserId;
   if (!res.ok || !token) {
     throw new ApiError(res.status, data?.Message ?? data?.message ?? 'Please check your email / ID and password.');
   }
-  await sessionStore.set({ token, refresh: refresh ?? null, studentId: '', userId: null });
+  await sessionStore.set({ token, refresh: refresh ?? null, studentId: '', userId: uid != null ? String(uid) : null });
   await bootstrap();
 }
 
-/** After login, fetch the student's GUID + numeric UserId and store them. */
-async function bootstrap(): Promise<void> {
+/** Fetch the student's GUID + numeric UserId and store them. Returns the GUID. */
+export async function bootstrap(): Promise<string> {
   try {
     const r = await api<any>(EP.studentLoginBasicInfo, { retry: false });
     const it = r?.Items?.[0] ?? r?.Item;
     if (it) {
+      const studentId = String(it.StudentId ?? it.GlobalId ?? '');
+      const s = await sessionStore.get();
       await sessionStore.patch({
-        studentId: String(it.StudentId ?? it.GlobalId ?? ''),
-        userId: it.UserId != null ? String(it.UserId) : null,
+        studentId,
+        userId: it.UserId != null ? String(it.UserId) : (s?.userId ?? null),
       });
+      return studentId;
     }
   } catch {
-    /* non-fatal; screens still render with demo fallback */
+    /* retried lazily by services when the GUID is missing */
   }
+  return '';
 }
 
 async function tryRefresh(): Promise<boolean> {
   const s = await sessionStore.get();
   if (!s?.refresh) return false;
   try {
+    // Original: connectportal headers, body {ClientId, ClientSecret, RefreshToken};
+    // the mobile app never actually has ClientId/Secret, so only RefreshToken is sent.
     const res = await raw(EP.refreshToken, {
       method: 'POST',
       headers: {
+        Accept: 'application/json',
         'Content-Type': 'application/json',
-        'x-applicationname': 'oneportal',
+        'x-applicationname': 'connectportal',
         'x-requestfrom': 'mobile',
       },
-      body: JSON.stringify({ refresh_token: s.refresh }),
+      body: JSON.stringify({ RefreshToken: s.refresh }),
     });
     if (!res.ok) return false;
     const data = await res.json();
-    if (!data?.access_token) return false;
-    await sessionStore.patch({ token: data.access_token, refresh: data.refresh_token ?? s.refresh });
+    const token = data?.Item?.tokenInfo?.accessToken ?? data?.access_token;
+    if (!token) return false;
+    const refresh = data?.Item?.tokenInfo?.refreshToken ?? data?.refresh_token ?? s.refresh;
+    await sessionStore.patch({ token, refresh });
     return true;
   } catch {
     return false;

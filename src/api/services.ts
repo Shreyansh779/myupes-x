@@ -1,4 +1,5 @@
-import { api, sessionStore } from './client';
+import { api, bootstrap, sessionStore } from './client';
+import { clearFailure, reportFailure } from './diag';
 import { EP } from './endpoints';
 import type {
   AppNotification,
@@ -8,18 +9,26 @@ import type {
   StudentInfo,
 } from './types';
 
-/** Run a live call; on failure return the empty fallback (no fake data). */
-async function liveOr<T>(fallback: T, fn: () => Promise<T>): Promise<T> {
+/** Run a live call; on failure record why (shown on Home) and return the empty fallback. */
+async function liveOr<T>(what: string, fallback: T, fn: () => Promise<T>): Promise<T> {
   try {
-    return await fn();
-  } catch {
+    const v = await fn();
+    clearFailure(what);
+    return v;
+  } catch (e) {
+    reportFailure(what, e);
     return fallback;
   }
 }
 
+/** Student GUID + numeric user id; re-runs the bootstrap if login didn't get them. */
 async function ids() {
   const s = await sessionStore.get();
-  return { studentId: s?.studentId ?? '', userId: s?.userId ?? '' };
+  let studentId = s?.studentId ?? '';
+  if (!studentId) studentId = await bootstrap();
+  if (!studentId) throw new Error('Could not load your student ID (studentloginbasicinfo failed)');
+  const after = await sessionStore.get();
+  return { studentId, userId: after?.userId ?? '' };
 }
 
 const num = (v: any): number => (typeof v === 'number' ? v : Number(v) || 0);
@@ -52,7 +61,7 @@ const EMPTY_STUDENT: StudentInfo = {
 
 export const svc = {
   profile: () =>
-    liveOr<StudentInfo>(EMPTY_STUDENT, async () => {
+    liveOr<StudentInfo>('Profile', EMPTY_STUDENT, async () => {
       const r = await api<any>(EP.studentLoginBasicInfo);
       const it = r?.Items?.[0] ?? r?.Item ?? r;
       if (!it) return EMPTY_STUDENT;
@@ -72,11 +81,11 @@ export const svc = {
     }),
 
   attendance: () =>
-    liveOr<AttendanceSummary>({ overallPercent: 0, courses: [] }, async () => {
+    liveOr<AttendanceSummary>('Attendance', { overallPercent: 0, courses: [] }, async () => {
       const { studentId } = await ids();
       const r = await api<any>(EP.studentAttendanceSummary, {
         method: 'POST',
-        body: { StudentUniqueID: studentId },
+        body: { SearchString: 'dashboardattendance', StudentUniqueID: studentId },
       });
       const info: any[] = r?.AttendanceInfo ?? [];
       const overall = pick(r?.AttendanceSummary ?? {}, [
@@ -105,7 +114,7 @@ export const svc = {
     }),
 
   timetable: () =>
-    liveOr<ClassSlot[]>([], async () => {
+    liveOr<ClassSlot[]>('Timetable', [], async () => {
       const { studentId } = await ids();
       const now = new Date();
       const monday = new Date(now);
@@ -143,7 +152,7 @@ export const svc = {
     }),
 
   events: () =>
-    liveOr<CampusEvent[]>([], async () => {
+    liveOr<CampusEvent[]>('Events', [], async () => {
       const { studentId } = await ids();
       const r = await api<any>(EP.holidayEventList, { method: 'POST', body: { StudentUniqueId: studentId } });
       const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
@@ -157,7 +166,7 @@ export const svc = {
     }),
 
   notifications: () =>
-    liveOr<AppNotification[]>([], async () => {
+    liveOr<AppNotification[]>('Notifications', [], async () => {
       const { userId } = await ids();
       const r = await api<any>(`${EP.notifications}${encodeURIComponent(userId)}/30/0`);
       const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? r?.data ?? []);

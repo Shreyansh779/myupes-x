@@ -45,10 +45,41 @@ jobs:
       - name: Install JS dependencies
         run: npm ci || npm install
 
+      - name: Build stamp
+        run: echo "EXPO_PUBLIC_BUILD_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      # ---------- FAST PATH: JS-only change (~3-4 min) ----------
+      # The compiled .app only depends on native inputs (deps, app.json, icons).
+      # If those are unchanged, reuse the last compiled .app and just swap in a
+      # fresh Hermes JS bundle + assets. No Xcode compile at all.
+      - name: Restore compiled app (exact native match only)
+        id: appcache
+        uses: actions/cache/restore@v4
+        with:
+          path: prebuilt-app
+          key: ${{ runner.os }}-app-v1-${{ hashFiles('package-lock.json', 'app.json', 'assets/images/**') }}
+
+      - name: JS-only rebuild (swap bundle into cached app)
+        if: steps.appcache.outputs.cache-hit == 'true'
+        run: |
+          set -eo pipefail
+          APP=$(ls -d prebuilt-app/*.app | head -n1)
+          echo "Reusing $APP"
+          npx expo export:embed --platform ios --dev false --reset-cache \
+            --entry-file node_modules/expo-router/entry.js \
+            --bundle-output /tmp/main.jsbundle --assets-dest "$APP"
+          HERMESC=node_modules/hermes-compiler/hermesc/osx-bin/hermesc
+          chmod +x "$HERMESC"
+          "$HERMESC" -emit-binary -O -max-diagnostic-width=80 -out "$APP/main.jsbundle" /tmp/main.jsbundle
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          mkdir -p dist && zip -qr dist/MyUPES-X-unsigned.ipa Payload
+          ls -lh dist/*.ipa
+
       # Compiler cache: keys on file CONTENT, so it hits even when RN regenerates
       # sources (unlike Xcode's mtime-based incremental). Unique key per run so the
       # (additive) cache always saves; restore-keys reuse the newest.
       - name: Cache ccache
+        if: steps.appcache.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.ccache
@@ -57,6 +88,7 @@ jobs:
             ${{ runner.os }}-ccache-
 
       - name: Setup ccache
+        if: steps.appcache.outputs.cache-hit != 'true'
         run: |
           brew list ccache >/dev/null 2>&1 || brew install ccache
           mkdir -p "$HOME/ccache-bin"
@@ -74,6 +106,7 @@ jobs:
       # so only changed files recompile (actions/cache preserves mtimes) -> fast.
       # Keyed on deps + app config, so a native-dep/config change rebuilds cleanly.
       - name: Cache native build (ios + Pods + SPM + DerivedData)
+        if: steps.appcache.outputs.cache-hit != 'true'
         id: nativecache
         uses: actions/cache@v4
         with:
@@ -87,17 +120,18 @@ jobs:
             ${{ runner.os }}-iosproj-v2-
 
       - name: Expo prebuild (skip on exact cache hit)
-        if: steps.nativecache.outputs.cache-hit != 'true'
+        if: steps.appcache.outputs.cache-hit != 'true' && steps.nativecache.outputs.cache-hit != 'true'
         run: CI=1 npx expo prebuild --platform ios --no-install
 
       - name: Install CocoaPods (skip on exact cache hit)
-        if: steps.nativecache.outputs.cache-hit != 'true'
+        if: steps.appcache.outputs.cache-hit != 'true' && steps.nativecache.outputs.cache-hit != 'true'
         working-directory: ios
         run: |
           gem install cocoapods --no-document || true
           pod install
 
       - name: Resolve workspace & scheme
+        if: steps.appcache.outputs.cache-hit != 'true'
         id: xc
         working-directory: ios
         run: |
@@ -110,6 +144,7 @@ jobs:
           echo "Using workspace=$WS scheme=$SCHEME"
 
       - name: Archive (unsigned, Release)
+        if: steps.appcache.outputs.cache-hit != 'true'
         working-directory: ios
         run: |
           set -eo pipefail
@@ -136,6 +171,7 @@ jobs:
           echo "::group::ccache stats"; ccache -s; echo "::endgroup::"
 
       - name: Package .ipa
+        if: steps.appcache.outputs.cache-hit != 'true'
         working-directory: ios
         run: |
           set -e
@@ -148,6 +184,19 @@ jobs:
           zip -qr "$IPA" Payload
           echo "Built $IPA"
           ls -lh "$IPA"
+
+      - name: Save compiled app for future JS-only builds
+        if: steps.appcache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf prebuilt-app && mkdir prebuilt-app
+          cp -R "$(ls -d ios/build/Build/Products/Release-iphoneos/*.app | head -n1)" prebuilt-app/
+
+      - name: Cache compiled app
+        if: steps.appcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: prebuilt-app
+          key: ${{ steps.appcache.outputs.cache-primary-key }}
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
