@@ -32,14 +32,14 @@ export interface AttendanceSummary {
 
 export interface ClassSlot {
   id: string;
-  day: string; // Mon..Sun
+  date: string; // yyyy-mm-dd
   start: string; // HH:mm
   end: string;
   courseCode: string;
   courseName: string;
   faculty?: string;
   room?: string;
-  type?: 'Lecture' | 'Lab' | 'Tutorial' | string;
+  link?: string; // online class join URL
 }
 
 export interface Circular {

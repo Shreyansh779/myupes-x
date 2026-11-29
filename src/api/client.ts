@@ -176,7 +176,7 @@ export async function bootstrap(): Promise<string> {
       const s = await sessionStore.get();
       await sessionStore.patch({
         studentId,
-        userId: it.UserId != null ? String(it.UserId) : (s?.userId ?? null),
+        userId: s?.userId ?? (it.UserId != null ? String(it.UserId) : null), // login's UserId is the one notifications want
       });
       return studentId;
     }

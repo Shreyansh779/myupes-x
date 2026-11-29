@@ -1,58 +1,83 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { svc } from '../../api/services';
-
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-import type { ClassSlot } from '../../api/types';
+import { isoDate, svc } from '../../api/services';
 import { EmptyState } from '../../components/common';
+import { SlotRow } from '../../components/SlotRow';
 import { Press } from '../../components/Press';
 import { SkeletonCard } from '../../components/Skeleton';
 import { useAsync } from '../../hooks/useAsync';
-import { gradients, radius, useTheme } from '../../theme';
+import { useTheme } from '../../theme';
 
-const TYPE_COLOR: Record<string, string> = { Lecture: gradients.ocean[0], Lab: gradients.mint[0], Tutorial: gradients.violet[0] };
+/** The 7 dates (Mon..Sun) of the week `offset` weeks from this one. */
+function weekDates(offset: number) {
+  const mon = new Date();
+  mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7) + offset * 7);
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(mon);
+    d.setDate(mon.getDate() + i);
+    return d;
+  });
+}
 
 export default function Timetable() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { data, loading, refreshing, refresh } = useAsync(() => svc.timetable());
-  const todayShort = new Date().toLocaleDateString('en-US', { weekday: 'short' });
-  const [day, setDay] = useState(DAYS.includes(todayShort) ? todayShort : 'Mon');
+  const [week, setWeek] = useState(0);
+  const { data, loading, refreshing, refresh } = useAsync(() => svc.timetable(week), [week]);
+  const dates = weekDates(week);
+  const today = isoDate(new Date());
+  const [day, setDay] = useState(today);
+  // Changing week keeps the same weekday selected.
+  const selected = dates.find((d) => isoDate(d) === day) ?? dates[(new Date(day).getDay() + 6) % 7];
+  const sel = isoDate(selected);
 
-  const slots = (data ?? []).filter((c) => c.day === day).sort((a, b) => a.start.localeCompare(b.start));
+  const slots = (data ?? []).filter((c) => c.date === sel).sort((a, b) => a.start.localeCompare(b.start));
+  const range = `${dates[0].toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${dates[6].toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`;
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={{ paddingTop: insets.top + 12, paddingHorizontal: 18 }}>
         <Text style={{ fontSize: 30, fontWeight: '900', color: t.text, letterSpacing: -0.8 }}>Timetable</Text>
-        <Text style={{ color: t.textMuted, fontWeight: '600', marginBottom: 14 }}>Your weekly schedule</Text>
-        {/* day selector */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingBottom: 4 }}>
-          {DAYS.map((d) => {
-            const active = d === day;
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <Press onPress={() => setWeek(week - 1)} accessibilityLabel="Previous week" style={{ padding: 8 }}>
+            <Ionicons name="chevron-back" size={22} color={t.text} />
+          </Press>
+          <Press onPress={() => { setWeek(0); setDay(today); }} accessibilityLabel="Back to this week">
+            <Text style={{ color: t.textMuted, fontWeight: '700' }}>{week === 0 ? 'This week' : range}</Text>
+          </Press>
+          <Press onPress={() => setWeek(week + 1)} accessibilityLabel="Next week" style={{ padding: 8 }}>
+            <Ionicons name="chevron-forward" size={22} color={t.text} />
+          </Press>
+        </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 4 }}>
+          {dates.map((d) => {
+            const iso = isoDate(d);
+            const active = iso === sel;
             return (
-              <Press key={d} onPress={() => setDay(d)}>
-                <View style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: radius.pill, backgroundColor: active ? t.tint : t.cardSolid, borderWidth: 1, borderColor: active ? t.tint : t.outline }}>
-                  <Text style={{ fontWeight: '800', color: active ? '#fff' : t.textMuted }}>{d}</Text>
+              <Press key={iso} onPress={() => setDay(iso)}>
+                <View style={{ width: 44, paddingVertical: 8, borderRadius: 14, alignItems: 'center', backgroundColor: active ? t.tint : t.cardSolid, borderWidth: 1, borderColor: iso === today && !active ? t.tint : active ? t.tint : t.outline }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#fff' : t.textMuted }}>{d.toLocaleDateString('en-US', { weekday: 'short' })}</Text>
+                  <Text style={{ fontSize: 16, fontWeight: '800', color: active ? '#fff' : t.text }}>{d.getDate()}</Text>
                 </View>
               </Press>
             );
           })}
-        </ScrollView>
+        </View>
       </View>
 
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 16, paddingBottom: 130 }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 16, paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.tint} />}>
         {loading ? (
           <SkeletonCard />
         ) : slots.length === 0 ? (
-          <EmptyState icon="cafe-outline" title="No classes" sub={`Nothing scheduled for ${day}. Time to recharge.`} />
+          <EmptyState icon="cafe-outline" title="No classes" sub="Nothing scheduled for this day." />
         ) : (
-          <Animated.View key={day} entering={FadeIn}>
+          <Animated.View key={sel} entering={FadeIn}>
             {slots.map((c, i) => (
               <Animated.View key={c.id} entering={FadeInDown.delay(i * 50).springify()}>
                 <SlotRow c={c} />
@@ -61,32 +86,6 @@ export default function Timetable() {
           </Animated.View>
         )}
       </ScrollView>
-    </View>
-  );
-}
-
-function SlotRow({ c }: { c: ClassSlot }) {
-  const t = useTheme();
-  const col = TYPE_COLOR[c.type ?? 'Lecture'] ?? t.tint;
-  return (
-    <View style={{ flexDirection: 'row', gap: 12, marginBottom: 12 }}>
-      <View style={{ alignItems: 'center', width: 52, paddingTop: 4 }}>
-        <Text style={{ fontWeight: '800', color: t.text }}>{c.start}</Text>
-        <Text style={{ color: t.textFaint, fontSize: 11 }}>{c.end}</Text>
-      </View>
-      <View style={{ flex: 1, backgroundColor: t.cardSolid, borderRadius: radius.lg, padding: 15, borderWidth: 1, borderColor: t.outline, borderLeftWidth: 4, borderLeftColor: col }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <Text style={{ fontWeight: '800', color: t.text, fontSize: 15, flex: 1 }} numberOfLines={1}>{c.courseName}</Text>
-          <View style={{ backgroundColor: col + '20', borderRadius: 7, paddingHorizontal: 8, paddingVertical: 3 }}>
-            <Text style={{ color: col, fontSize: 11, fontWeight: '700' }}>{c.type}</Text>
-          </View>
-        </View>
-        <Text style={{ color: t.textMuted, fontSize: 13, marginTop: 4 }}>{c.courseCode}</Text>
-        <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
-          <Text style={{ color: t.textFaint, fontSize: 12 }}>📍 {c.room}</Text>
-          <Text style={{ color: t.textFaint, fontSize: 12 }}>👤 {c.faculty}</Text>
-        </View>
-      </View>
     </View>
   );
 }

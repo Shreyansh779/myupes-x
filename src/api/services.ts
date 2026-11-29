@@ -40,6 +40,19 @@ const pick = (o: any, keys: string[]): number => {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtDate = (d: Date) =>
   `${String(d.getDate()).padStart(2, '0')}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
+export const isoDate = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Portal SlotDate "2026-Nov-21" -> "2026-11-21". */
+const slotDate = (v: any) => {
+  const m = String(v ?? '').match(/(\d{4})-([A-Za-z]{3})-(\d{1,2})/);
+  return m ? `${m[1]}-${String(MONTHS.indexOf(m[2]) + 1).padStart(2, '0')}-${m[3].padStart(2, '0')}` : String(v ?? '').slice(0, 10);
+};
+
+/** Classes you can miss (safe) or must attend in a row (short) to stay at 75%. */
+export function budget(present: number, total: number) {
+  const spare = Math.floor((present * 100 - 75 * total) / 75);
+  return spare >= 0 ? { safe: true, n: spare } : { safe: false, n: Math.ceil((75 * total - present * 100) / 25) };
+}
 
 function to24h(s: any): string {
   const m = String(s ?? '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
@@ -83,42 +96,62 @@ export const svc = {
   attendance: () =>
     liveOr<AttendanceSummary>('Attendance', { overallPercent: 0, courses: [] }, async () => {
       const { studentId } = await ids();
+      // Per-subject register: term + course list from the dropdown, then every
+      // course in one summary call (same flow as the attendance-ios-app).
+      let fams: any[];
+      try {
+        fams = await api<any[]>(EP.attendanceDropdown, {
+          method: 'POST',
+          body: { StudentUniqueID: studentId, IsAttendance: true },
+        });
+      } catch (e) {
+        // Keep the dashboard's overall % rather than showing nothing.
+        reportFailure('Attendance by subject', e);
+        const d = await api<any>(EP.studentAttendanceSummary, {
+          method: 'POST',
+          body: { SearchString: 'dashboardattendance', StudentUniqueID: studentId },
+        });
+        return { overallPercent: Math.round(Number(d?.AttendanceSummary?.TotalPresentPercentage) || 0), courses: [] };
+      }
+      const fam = fams?.[0];
+      const terms: any[] = fam?.TermDropdownDetailsList ?? [];
+      const term = terms.find((x) => x.IsCurrentTerm) ?? terms[terms.length - 1];
+      if (!term) throw new Error('No current term in attendance dropdown');
       const r = await api<any>(EP.studentAttendanceSummary, {
         method: 'POST',
-        body: { SearchString: 'dashboardattendance', StudentUniqueID: studentId },
+        body: {
+          StudentUniqueID: studentId,
+          CourseFamilyId: fam.CourseFamilyId,
+          TermCodeId: term.TermCodeId,
+          CourseList: (term.ModuleDropdownDetailsList ?? []).map((m: any) => ({ ID: m.ModuleId, Name: m.ModuleName })),
+          StartDate: String(term.TermStartDate).slice(0, 10),
+          EndDate: isoDate(new Date()),
+          TermStartDate: String(term.TermStartDate).slice(0, 10),
+          TermEndDate: String(term.TermEndDate).slice(0, 10),
+        },
       });
-      const info: any[] = r?.AttendanceInfo ?? [];
-      const overall = pick(r?.AttendanceSummary ?? {}, [
-        'TotalPresentPercentage',
-        'TotalPresentPercentageTermWise',
-        'PresentPercentage',
-      ]);
-      const PRESENT = new Set(['PRESENT', 'CONDONED', 'PRESENT CONDONED', 'DUTY LEAVE']);
-      const SKIP = new Set(['', 'NA', 'N/A', 'NOT CONDUCTED', 'NOTCONDUCTED', 'UPCOMING', 'CANCELLED']);
-      const courses = info.map((c) => {
-        const dets: any[] = Array.isArray(c.AttendanceDetails) ? c.AttendanceDetails : [];
-        const statuses = dets.map((d) => String(d.AttendanceStatus ?? '').trim().toUpperCase());
-        const counted = statuses.filter((s) => !SKIP.has(s));
-        const total = counted.length;
-        const present = counted.filter((s) => PRESENT.has(s)).length;
-        const percent = total ? (present / total) * 100 : 0;
+      const courses = (r?.AttendanceInfo ?? []).map((c: any) => {
+        const dets: any[] = (c.AttendanceDetails ?? []).filter((d: any) => /^\d{4}-\d{2}-\d{2}/.test(String(d.SessionDate ?? '')));
+        const present = dets.filter((d) => String(d.AttendanceStatus ?? '').toUpperCase().startsWith('PRESENT')).length;
+        const total = dets.length;
         return {
-          courseCode: String(c.CohortCode || c.CourseId || ''),
-          courseName: c.CourseName ?? c.ModuleName ?? '',
+          courseCode: String(c.CohortCode || c.CourseId || c.CourseName),
+          courseName: c.CourseName ?? '',
           present,
           total,
-          percent: Math.round(percent),
+          percent: total ? Math.round((present / total) * 100) : 0,
         };
       });
-      return { overallPercent: Math.round(overall), courses };
+      const p = courses.reduce((s: number, c: any) => s + c.present, 0);
+      const tot = courses.reduce((s: number, c: any) => s + c.total, 0);
+      return { overallPercent: tot ? Math.round((p / tot) * 100) : 0, courses };
     }),
 
-  timetable: () =>
+  timetable: (weekOffset = 0) =>
     liveOr<ClassSlot[]>('Timetable', [], async () => {
       const { studentId } = await ids();
-      const now = new Date();
-      const monday = new Date(now);
-      monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+      const monday = new Date();
+      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7) + weekOffset * 7);
       const sunday = new Date(monday);
       sunday.setDate(monday.getDate() + 6);
       const r = await api<any>(EP.timetable, {
@@ -136,17 +169,17 @@ export const svc = {
       return arr.map((s, i) => {
         const mod = s.ModuleList?.[0] ?? {};
         const fp = s.FloorPlanDetails ?? {};
-        const dayName = s.DayofWeekDetails?.DayOfWeekName ?? s.DayofWeekDetails?.DayOfWeekShortName ?? '';
+        const link = String(fp.MeetingLink ?? s.MeetingLink ?? '').trim();
         return {
           id: String(s.Id ?? s.TimeTableSlotId ?? i),
-          day: String(dayName).slice(0, 3),
+          date: slotDate(s.SlotDate),
           start: to24h(s.SlotStartTime),
           end: to24h(s.SlotEndTime),
           courseCode: mod.ModuleCode ?? '',
           courseName: mod.ModuleName ?? 'Class',
           faculty: s.TeacherList?.[0]?.Name,
           room: fp.VenueName ?? fp.VenueCode,
-          type: s.TimeTableSlotStatusName ?? 'Lecture',
+          link: /^https?:\/\//i.test(link) ? link : undefined,
         };
       });
     }),
@@ -168,7 +201,7 @@ export const svc = {
   notifications: () =>
     liveOr<AppNotification[]>('Notifications', [], async () => {
       const { userId } = await ids();
-      const r = await api<any>(`${EP.notifications}${encodeURIComponent(userId)}/30/0`);
+      const r = await api<any>(`${EP.notifications}${encodeURIComponent(userId)}/0/0`); // path the original app uses
       const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? r?.data ?? []);
       return arr.map((n, i) => ({
         id: String(n.Id ?? n.NotificationId ?? i),

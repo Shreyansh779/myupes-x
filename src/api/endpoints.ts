@@ -37,6 +37,7 @@ export const EP = {
   attendanceMasterData: 'attendance/api/attendancemasterdata',
   attendanceSummary: 'attendance/api/attendance/summary',
   studentAttendanceSummary: 'student-attendance/studentattendancesummary',
+  attendanceDropdown: 'student-attendance/attendancedropdown',
 
   // --- Timetable ---
   timetable: 'api/timetable',

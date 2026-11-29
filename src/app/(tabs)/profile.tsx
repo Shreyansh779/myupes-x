@@ -54,8 +54,6 @@ export default function Profile() {
           )}
           {s && (
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-              <Stat label="CGPA" value={s.cgpa?.toFixed(2) ?? '—'} />
-              <Stat label="Semester" value={String(s.semester ?? '—')} />
               <Stat label="Term" value={s.term?.split(' ')[0] ?? '—'} />
             </View>
           )}
