@@ -67,6 +67,12 @@ export default function Item() {
               </Tile>
             )}
 
+            {data.status && (
+              <Tile color={data.status === 'Submitted' ? 'mint' : 'butter'}>
+                <TileText on="mint" style={{ fontSize: 15, fontWeight: '800' }}>{data.status}</TileText>
+              </Tile>
+            )}
+
             {data.externalUrl && (
               <PillButton filled label="Open link ↗" onPress={() => Linking.openURL(data.externalUrl!)} />
             )}
@@ -76,6 +82,24 @@ export default function Item() {
                 <TileText style={{ fontSize: 15, lineHeight: 22 }}>{data.intro}</TileText>
               </Tile>
             ) : null}
+
+            {data.children.length > 0 && (
+              <Tile style={{ paddingVertical: 4 }}>
+                {data.children.map((c, i) => (
+                  <Press
+                    key={c.id}
+                    onPress={() => router.push({ pathname: '/item/[cmid]', params: { cmid: String(c.id), courseId, title: c.name } })}
+                    accessibilityRole="button"
+                    accessibilityLabel={c.name}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.outline }}>
+                      <Ionicons name="document-outline" size={20} color={t.text} />
+                      <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{c.name}</TileText>
+                      <Ionicons name="chevron-forward" size={18} color={t.textFaint} />
+                    </View>
+                  </Press>
+                ))}
+              </Tile>
+            )}
 
             {data.files.length > 0 && (
               <>
@@ -94,10 +118,14 @@ export default function Item() {
               </>
             )}
 
-            {!data.intro && !data.files.length && !data.externalUrl && (
+            {!data.intro && !data.files.length && !data.externalUrl && !data.children.length && !data.status && (
               <Tile>
                 <TileText muted style={{ fontSize: 14 }}>
-                  {data.kind === 'quiz' ? 'Open this quiz on the UPES LMS website to attempt it.' : 'Nothing to show for this activity.'}
+                  {data.kind === 'quiz'
+                    ? 'Open this quiz on the UPES LMS website to attempt it.'
+                    : data.kind === 'assign'
+                      ? 'No description — submit this on the UPES LMS website.'
+                      : 'Nothing to show for this activity.'}
                 </TileText>
               </Tile>
             )}

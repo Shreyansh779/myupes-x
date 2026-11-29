@@ -140,57 +140,88 @@ export async function courseGrades(courseId: number): Promise<{ item: string; gr
     .map((g) => ({ item: cleanName(g.itemname), grade: String(g.gradeformatted) }));
 }
 
-/** Sections + activities of one course. */
-export async function courseContents(courseId: number): Promise<LmsSection[]> {
-  const sections = await call<any[]>('core_course_get_contents', { courseid: courseId });
-  return (sections ?? []).map((s) => ({
-    id: s.id,
-    name: cleanName(s.name || 'Section'),
-    modules: (s.modules ?? [])
-      .filter((m: any) => m.modname !== 'label') // labels are just inline text, not openable rows
-      .map((m: any) => ({
-        id: m.id,
-        name: cleanName(m.name),
-        kind: m.modname,
-        url: m.url ?? null,
-        intro: htmlToText(m.description ?? ''),
-        files: (m.contents ?? []).filter((c: any) => c.type === 'file').map((c: any) => ({ name: c.filename, url: c.fileurl })),
-      })),
-  }));
+const mapModule = (m: any) => ({
+  id: m.id,
+  name: cleanName(m.name),
+  kind: m.modname,
+  url: m.url ?? null,
+  intro: htmlToText(m.description ?? ''),
+  files: (m.contents ?? []).filter((c: any) => c.type === 'file').map((c: any) => ({ name: c.filename, url: c.fileurl })),
+});
+
+/** Raw core_course_get_contents, cached per course (one call feeds the list and every detail). */
+const rawCache = new Map<number, Promise<any[]>>();
+function rawContents(courseId: number): Promise<any[]> {
+  let p = rawCache.get(courseId);
+  if (!p) {
+    p = call<any[]>('core_course_get_contents', { courseid: courseId }).then((r) => r ?? []);
+    rawCache.set(courseId, p);
+  }
+  return p;
 }
 
-/** Full detail of one activity, rendered natively (no web login wall). */
-export async function moduleDetail(courseId: number, cmid: number): Promise<{
+/** Sections + activities of one course. */
+export async function courseContents(courseId: number): Promise<LmsSection[]> {
+  const sections = await rawContents(courseId);
+  return sections
+    // A delegated "subsection" section is reached through its subsection row, so don't list it twice.
+    .filter((s) => s.component !== 'mod_subsection')
+    .map((s) => ({
+      id: s.id,
+      name: cleanName(s.name || 'Section'),
+      modules: (s.modules ?? []).filter((m: any) => m.modname !== 'label').map(mapModule),
+    }))
+    .filter((s) => s.modules.length);
+}
+
+export type ModuleDetail = {
   name: string;
   kind: string;
   intro: string;
   due: number | null;
+  status: string | null; // assignment submission status
   files: { name: string; url: string }[];
+  children: { id: number; name: string; kind: string }[]; // sub-activities (subsection / folder)
   externalUrl: string | null;
-}> {
-  const sections = await courseContents(courseId);
-  const m = sections.flatMap((s) => s.modules).find((x) => x.id === cmid);
+};
+
+/** Full detail of one activity, rendered natively (no web login wall). */
+export async function moduleDetail(courseId: number, cmid: number): Promise<ModuleDetail> {
+  const sections = await rawContents(courseId);
+  const raw = sections.flatMap((s) => s.modules ?? []).find((x: any) => x.id === cmid);
+  const m = raw ? mapModule(raw) : null;
   let intro = m?.intro ?? '';
   let due: number | null = null;
+  let status: string | null = null;
   let files = m?.files ?? [];
-  // A 'url' module's target is the external link it stores, not a Moodle page.
+  let children: { id: number; name: string; kind: string }[] = [];
   const externalUrl = m?.kind === 'url' ? m.files[0]?.url ?? m.url : null;
 
-  if (m?.kind === 'assign') {
+  if (m?.kind === 'subsection') {
+    // Its content is a separate section whose itemid points back to this module.
+    const sub = sections.find((s) => s.component === 'mod_subsection' && Number(s.itemid) === cmid);
+    children = (sub?.modules ?? [])
+      .filter((x: any) => x.modname !== 'label')
+      .map((x: any) => ({ id: x.id, name: cleanName(x.name), kind: x.modname }));
+  } else if (m?.kind === 'folder') {
+    // Folder content is its files (already in `files`); nothing else to fetch.
+  } else if (m?.kind === 'assign') {
     try {
       const r = await call<{ courses: { assignments: any[] }[] }>('mod_assign_get_assignments', { courseids: [courseId] });
       const a = r?.courses?.flatMap((c) => c.assignments).find((x) => x.cmid === cmid);
       if (a) {
         if (a.duedate) due = a.duedate * 1000;
         if (a.intro) intro = htmlToText(a.intro) || intro;
-        const attach = (a.introattachments ?? []).map((f: any) => ({ name: f.filename, url: f.fileurl }));
-        if (attach.length) files = [...files, ...attach];
+        files = [...files, ...(a.introattachments ?? []).map((f: any) => ({ name: f.filename, url: f.fileurl }))];
       }
+      const ss = await call<any>('mod_assign_get_submission_status', { assignid: a?.id ?? 0 }).catch(() => null);
+      const sub = ss?.lastattempt?.submission;
+      if (sub) status = sub.status === 'submitted' ? 'Submitted' : 'Not submitted';
     } catch {
-      /* assignment detail is best-effort */
+      /* best-effort */
     }
   }
-  return { name: m?.name ?? 'Activity', kind: m?.kind ?? '', intro, due, files, externalUrl };
+  return { name: m?.name ?? 'Activity', kind: m?.kind ?? '', intro, due, status, files, children, externalUrl };
 }
 
 /** Append the wstoken so a Moodle pluginfile URL opens without a browser login. */
@@ -222,5 +253,6 @@ function htmlToText(html: string): string {
 export async function clearLms() {
   tokenCache = null;
   userIdCache = null;
+  rawCache.clear();
   await AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
 }

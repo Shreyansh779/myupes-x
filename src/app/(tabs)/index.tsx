@@ -4,7 +4,7 @@ import { Linking, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { peek } from '../../api/cache';
 import { isoDate, svc, ttKey } from '../../api/services';
-import type { AttendanceCourse, AttendanceSummary, ClassSlot } from '../../api/types';
+import type { AttendanceCourse, AttendanceSummary, ClassSlot, LmsDeadline } from '../../api/types';
 import { Page } from '../../components/Page';
 import { Press } from '../../components/Press';
 import { PillButton, StatusBadge, statusOf, Tile, TileText, type Status, type TileColor } from '../../components/Tile';
@@ -24,6 +24,7 @@ export default function Today() {
   const fg = useForeground(); // refetch every time the app is opened
   const tt = useAsync(() => svc.timetable(0), [fg], peek<ClassSlot[]>(ttKey(0))?.data ?? null);
   const att = useAsync((force) => svc.attendance(force), [fg], peek<AttendanceSummary>('attendance')?.data ?? null);
+  const dl = useAsync(() => svc.lmsDeadlines(), [fg], peek<LmsDeadline[]>('lms:deadlines')?.data ?? null);
   const subjectColor = useSubjectColor();
   const { marks, setMark } = useMarks();
 
@@ -77,7 +78,41 @@ export default function Today() {
           ))}
         </View>
       )}
+
+      {(dl.data?.length ?? 0) > 0 && <Deadlines items={dl.data!.slice(0, 3)} />}
     </Page>
+  );
+}
+
+/** The next few LMS deadlines, as compact rows that open the native item screen. */
+function Deadlines({ items }: { items: LmsDeadline[] }) {
+  const t = useTheme();
+  return (
+    <View style={{ marginTop: 20 }}>
+      <TileText style={{ fontSize: 13, fontWeight: '800', color: t.textMuted, marginBottom: 10 }}>DEADLINES</TileText>
+      <View style={{ gap: 10 }}>
+        {items.map((d) => {
+          const days = Math.round((d.due - Date.now()) / 86400000);
+          const soon = days <= 2;
+          const when = days < 0 ? 'Overdue' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
+          return (
+            <Tile
+              key={d.id}
+              color={soon ? 'rose' : 'sky'}
+              label={`${d.title}, ${when}`}
+              onPress={d.cmid > 0 && d.courseId > 0 ? () => router.push({ pathname: '/item/[cmid]', params: { cmid: String(d.cmid), courseId: String(d.courseId), title: d.title } }) : undefined}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <TileText on={soon ? 'rose' : 'sky'} style={{ fontSize: 15, fontWeight: '800' }} numberOfLines={1}>{d.title}</TileText>
+                  <TileText on={soon ? 'rose' : 'sky'} muted style={{ fontSize: 12, fontWeight: '700', marginTop: 1 }} numberOfLines={1}>{d.course}</TileText>
+                </View>
+                <TileText on={soon ? 'rose' : 'sky'} style={{ fontSize: 13, fontWeight: '800' }}>{when}</TileText>
+              </View>
+            </Tile>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
