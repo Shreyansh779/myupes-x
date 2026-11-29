@@ -14,6 +14,7 @@ export interface Session {
   refresh: string | null;
   studentId: string; // GUID
   userId: string | null; // numeric, for notifications
+  email?: string | null; // EmailId, for the LMS (Moodle) login
 }
 
 const K = 'myupesx.session';
@@ -209,6 +210,7 @@ export async function bootstrap(): Promise<string> {
       await sessionStore.patch({
         studentId,
         userId: s?.userId ?? (it.UserId != null ? String(it.UserId) : null), // login's UserId is the one notifications want
+        email: it.EmailId ?? s?.email ?? null,
       });
       return studentId;
     }

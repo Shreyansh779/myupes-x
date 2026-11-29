@@ -22,6 +22,10 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Label>Timetable</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'calendar', selected: 'calendar' }} md="calendar_month" />
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="lms">
+        <NativeTabs.Trigger.Label>LMS</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'book', selected: 'book.fill' }} md="menu_book" />
+      </NativeTabs.Trigger>
     </NativeTabs>
   );
 }

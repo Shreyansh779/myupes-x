@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import * as client from '../api/client';
 import { clearAll, hydrate } from '../api/cache';
 import { onSessionExpired } from '../api/diag';
+import { clearLms } from '../api/lms';
 import { clearCache } from '../api/services';
 
 type AuthState = {
@@ -41,6 +42,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     clearCache();
+    await clearLms();
     await clearAll();
     await client.logout();
     setSignedIn(false);
