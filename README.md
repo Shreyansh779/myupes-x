@@ -1,4 +1,4 @@
-# MyUPES‑X ✨
+# Today ✨
 
 A faster, friendlier, **unofficial student client** for the UPES SLCM / MyUPES
 portal (`myupes-beta.upes.ac.in`), rebuilt from scratch in **React Native (Expo)**
