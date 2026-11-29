@@ -32,12 +32,11 @@ export default function Timetable() {
   const today = isoDate(now);
   const [day, setDay] = useState(today);
   const selected = dates.find((d) => isoDate(d) === day) ?? dates[0];
-  // Back lands on the previous week's Sunday, forward on the next week's Monday.
+  // Either arrow lands on that week's Monday.
   const goWeek = (w: number) => {
     setDir(w >= week ? 1 : -1);
     setWeek(w);
-    const m = monday(w);
-    setDay(isoDate(w < week ? new Date(m.getFullYear(), m.getMonth(), m.getDate() + 6) : m));
+    setDay(isoDate(monday(w)));
   };
   const goToday = () => {
     setDir(week > 0 ? -1 : 1);
