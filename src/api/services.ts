@@ -1,13 +1,7 @@
 import { api, bootstrap, sessionStore } from './client';
 import { clearFailure, reportFailure } from './diag';
 import { EP } from './endpoints';
-import type {
-  AppNotification,
-  AttendanceSummary,
-  CampusEvent,
-  ClassSlot,
-  StudentInfo,
-} from './types';
+import type { AttendanceSummary, ClassSlot, Session, StudentInfo } from './types';
 
 /** Run a live call; on failure record why (shown on Home) and return the empty fallback. */
 async function liveOr<T>(what: string, fallback: T, fn: () => Promise<T>): Promise<T> {
@@ -46,6 +40,15 @@ export const isoDate = (d: Date) =>
 const slotDate = (v: any) => {
   const m = String(v ?? '').match(/(\d{4})-([A-Za-z]{3})-(\d{1,2})/);
   return m ? `${m[1]}-${String(MONTHS.indexOf(m[2]) + 1).padStart(2, '0')}-${m[3].padStart(2, '0')}` : String(v ?? '').slice(0, 10);
+};
+
+/** Percent rounded DOWN, so 74.9 never shows as 75. */
+export const pct = (present: number, total: number) => (total ? Math.floor((present * 100) / total) : 0);
+
+let attCache: Promise<AttendanceSummary> | null = null;
+/** Forget cached reads (sign-in / sign-out). */
+export const clearCache = () => {
+  attCache = null;
 };
 
 /** Classes you can miss (safe) or must attend in a row (short) to stay at 75%. */
@@ -93,8 +96,9 @@ export const svc = {
       };
     }),
 
-  attendance: () =>
-    liveOr<AttendanceSummary>('Attendance', { overallPercent: 0, courses: [] }, async () => {
+  /** Cached so Today, Attendance and a subject page share one read; pass true to refetch. */
+  attendance: (force = false): Promise<AttendanceSummary> =>
+    (attCache = !force && attCache ? attCache : liveOr<AttendanceSummary>('Attendance', { overallPercent: 0, courses: [] }, async () => {
       const { studentId } = await ids();
       // Per-subject register: term + course list from the dropdown, then every
       // course in one summary call (same flow as the attendance-ios-app).
@@ -111,7 +115,7 @@ export const svc = {
           method: 'POST',
           body: { SearchString: 'dashboardattendance', StudentUniqueID: studentId },
         });
-        return { overallPercent: Math.round(Number(d?.AttendanceSummary?.TotalPresentPercentage) || 0), courses: [] };
+        return { overallPercent: Math.floor(Number(d?.AttendanceSummary?.TotalPresentPercentage) || 0), courses: [] };
       }
       const fam = fams?.[0];
       const terms: any[] = fam?.TermDropdownDetailsList ?? [];
@@ -134,18 +138,26 @@ export const svc = {
         const dets: any[] = (c.AttendanceDetails ?? []).filter((d: any) => /^\d{4}-\d{2}-\d{2}/.test(String(d.SessionDate ?? '')));
         const present = dets.filter((d) => String(d.AttendanceStatus ?? '').toUpperCase().startsWith('PRESENT')).length;
         const total = dets.length;
+        const sessions: Session[] = dets
+          .map((d) => ({
+            date: String(d.SessionDate).slice(0, 10),
+            time: to24h(d.SessionTime),
+            present: String(d.AttendanceStatus ?? '').toUpperCase().startsWith('PRESENT'),
+          }))
+          .sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time));
         return {
           courseCode: String(c.CohortCode || c.CourseId || c.CourseName),
           courseName: c.CourseName ?? '',
           present,
           total,
-          percent: total ? Math.round((present / total) * 100) : 0,
+          percent: pct(present, total),
+          sessions,
         };
       });
       const p = courses.reduce((s: number, c: any) => s + c.present, 0);
       const tot = courses.reduce((s: number, c: any) => s + c.total, 0);
-      return { overallPercent: tot ? Math.round((p / tot) * 100) : 0, courses };
-    }),
+      return { overallPercent: pct(p, tot), courses };
+    })),
 
   timetable: (weekOffset = 0) =>
     liveOr<ClassSlot[]>('Timetable', [], async () => {
@@ -184,32 +196,4 @@ export const svc = {
       });
     }),
 
-  events: () =>
-    liveOr<CampusEvent[]>('Events', [], async () => {
-      const { studentId } = await ids();
-      const r = await api<any>(EP.holidayEventList, { method: 'POST', body: { StudentUniqueId: studentId } });
-      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
-      return arr.map((e, i) => ({
-        id: String(e.Id ?? e.EventId ?? i),
-        title: e.Name ?? e.Title ?? 'Event',
-        date: e.StartDate ?? e.Date ?? new Date().toISOString(),
-        type: e.Type ?? e.SubType ?? 'Event',
-        description: e.SubType ?? e.Description,
-      }));
-    }),
-
-  notifications: () =>
-    liveOr<AppNotification[]>('Notifications', [], async () => {
-      const { userId } = await ids();
-      const r = await api<any>(`${EP.notifications}${encodeURIComponent(userId)}/0/0`); // path the original app uses
-      const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? r?.data ?? []);
-      return arr.map((n, i) => ({
-        id: String(n.Id ?? n.NotificationId ?? i),
-        title: n.Title ?? n.Message ?? n.Subject ?? 'Notification',
-        body: n.Description ?? n.Body,
-        date: n.CreatedDate ?? n.Date ?? new Date().toISOString(),
-        read: !!(n.IsRead ?? n.Read),
-        icon: 'notifications',
-      }));
-    }),
 };

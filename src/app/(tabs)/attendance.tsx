@@ -1,72 +1,63 @@
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { View } from 'react-native';
 import { budget, svc } from '../../api/services';
 import type { AttendanceCourse } from '../../api/types';
-import { Chip } from '../../components/common';
-import { SkeletonCard } from '../../components/Skeleton';
+import { Page } from '../../components/Page';
+import { statusColor, Tile, TileText } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
-import { radius, useTheme } from '../../theme';
 
 export default function Attendance() {
-  const t = useTheme();
-  const insets = useSafeAreaInsets();
-  const { data, loading, refreshing, refresh } = useAsync(() => svc.attendance());
-  // Every subject must be >= 75% on its own, so the closest one to the line goes first.
-  const courses = [...(data?.courses ?? [])].sort((a, b) => a.percent - b.percent);
+  const { data, loading, refreshing, refresh } = useAsync((force) => svc.attendance(force));
+  // Every subject needs 75% on its own, so the one closest to the line comes first.
+  const courses = [...(data?.courses ?? [])].sort((a, b) => a.present * b.total - b.present * a.total);
   const below = courses.filter((c) => !budget(c.present, c.total).safe).length;
+  const eyebrow = !courses.length
+    ? 'Every subject needs 75%'
+    : `${courses.length} subjects · ${below ? `${below} below 75%` : 'all above 75%'}`;
 
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 18, paddingBottom: 40 }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.tint} />}>
-        <Text style={{ fontSize: 30, fontWeight: '900', color: t.text, letterSpacing: -0.8, marginBottom: 4 }}>Attendance</Text>
-        <Text style={{ color: below ? t.danger : t.textMuted, fontWeight: '700', marginBottom: 20 }}>
-          {!courses.length ? 'Every subject needs 75%' : below ? `${below} subject${below > 1 ? 's' : ''} below 75%` : 'All subjects above 75%'}
-        </Text>
-
-        {loading || !data ? (
-          <SkeletonCard />
-        ) : courses.length ? (
-          courses.map((c, i) => (
-            <Animated.View key={c.courseCode} entering={FadeInDown.delay(i * 50).springify()}>
-              <CourseRow c={c} />
-            </Animated.View>
-          ))
-        ) : (
-          <Text style={{ color: t.textMuted }}>No subject-wise data yet. Overall: {data.overallPercent}%</Text>
-        )}
-      </ScrollView>
-    </View>
+    <Page eyebrow={eyebrow} title="Attendance" refreshing={refreshing} onRefresh={refresh}>
+      {loading || !data ? (
+        <Tile>
+          <TileText muted>Loading attendance…</TileText>
+        </Tile>
+      ) : courses.length ? (
+        <View style={{ gap: 12 }}>
+          {courses.map((c) => (
+            <Row key={c.courseCode} c={c} />
+          ))}
+        </View>
+      ) : (
+        <Tile>
+          <TileText>No subject-wise data yet. Overall: {data.overallPercent}%</TileText>
+        </Tile>
+      )}
+    </Page>
   );
 }
 
-function CourseRow({ c }: { c: AttendanceCourse }) {
-  const t = useTheme();
+function Row({ c }: { c: AttendanceCourse }) {
   const b = budget(c.present, c.total);
-  const color = b.safe ? (b.n === 0 ? t.warning : t.success) : t.danger;
-
+  const color = statusColor(c.present, c.total);
   return (
-    <View style={{ backgroundColor: t.cardSolid, borderRadius: radius.lg, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: t.outline }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <View style={{ flex: 1, paddingRight: 12 }}>
-          <Text style={{ fontWeight: '700', color: t.text, fontSize: 15 }} numberOfLines={2}>{c.courseName}</Text>
-          <Text style={{ color: t.textFaint, fontSize: 12, marginTop: 2 }}>{c.present}/{c.total} classes attended</Text>
+    <Tile
+      color={color}
+      label={`${c.courseName}, ${b.safe ? `can miss ${b.n}` : `must attend ${b.n}`}, ${c.percent} percent`}
+      onPress={() => router.push({ pathname: '/subject/[code]', params: { code: c.courseCode } })}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+        <View style={{ flex: 1 }}>
+          <TileText on={color} style={{ fontSize: 16, fontWeight: '800', letterSpacing: -0.2 }}>{c.courseName}</TileText>
+          <TileText on={color} muted style={{ fontSize: 13, fontWeight: '700', marginTop: 4 }}>
+            {c.percent}% · {c.present} of {c.total}
+          </TileText>
         </View>
-        <Text style={{ fontSize: 22, fontWeight: '900', color }}>{c.percent}%</Text>
+        <View style={{ alignItems: 'flex-end' }}>
+          <TileText on={color} style={{ fontSize: 46, fontWeight: '900', letterSpacing: -1.5, lineHeight: 48, fontVariant: ['tabular-nums'] }}>
+            {b.n}
+          </TileText>
+          <TileText on={color} muted style={{ fontSize: 11, fontWeight: '800' }}>{b.safe ? 'can miss' : 'must attend'}</TileText>
+        </View>
       </View>
-      <View style={{ height: 8, borderRadius: 4, backgroundColor: t.outline, marginTop: 12, overflow: 'hidden' }}>
-        <View style={{ width: `${Math.min(100, c.percent)}%`, height: 8, borderRadius: 4, backgroundColor: color }} />
-      </View>
-      <View style={{ flexDirection: 'row', marginTop: 10 }}>
-        {b.safe ? (
-          <Chip label={b.n > 0 ? `Can miss ${b.n}` : "Can't miss the next one"} color={color} icon="shield-checkmark" />
-        ) : (
-          <Chip label={`Attend next ${b.n} to reach 75%`} color={color} icon="alert-circle" />
-        )}
-      </View>
-    </View>
+    </Tile>
   );
 }

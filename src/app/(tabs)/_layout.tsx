@@ -1,36 +1,27 @@
-import { Ionicons } from '@expo/vector-icons';
-import { Redirect, Tabs } from 'expo-router';
+import { Redirect } from 'expo-router';
+import { NativeTabs } from 'expo-router/native-tabs';
+import { DynamicColorIOS } from 'react-native';
 import { useAuth } from '../../store/auth';
-import { useTheme } from '../../theme';
 
-type IoniconName = keyof typeof Ionicons.glyphMap;
-
-/** Standard, reliable bottom tab bar (expo-router / react-navigation). */
+/** System tab bar: iOS 26 draws it as Liquid Glass. Monochrome, per the HIG. */
 export default function TabsLayout() {
   const { signedIn } = useAuth();
-  const t = useTheme();
   if (!signedIn) return <Redirect href="/login" />;
 
-  const icon = (base: IoniconName) =>
-    ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
-      <Ionicons name={focused ? base : (`${base}-outline` as IoniconName)} size={size ?? 24} color={color} />
-    );
-  // react-navigation's tabBarIcon signature (loosely typed to avoid ColorValue mismatch)
-  const tabIcon = (base: IoniconName) => icon(base) as unknown as (p: any) => any;
-
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: t.tint,
-        tabBarInactiveTintColor: t.textMuted,
-        tabBarStyle: { backgroundColor: t.cardSolid, borderTopColor: t.outline },
-        tabBarLabelStyle: { fontWeight: '700', fontSize: 11 },
-      }}>
-      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home') }} />
-      <Tabs.Screen name="attendance" options={{ title: 'Attendance', tabBarIcon: tabIcon('checkmark-done-circle') }} />
-      <Tabs.Screen name="timetable" options={{ title: 'Classes', tabBarIcon: tabIcon('calendar') }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon('person') }} />
-    </Tabs>
+    <NativeTabs tintColor={DynamicColorIOS({ light: '#111111', dark: '#F3F2EE' })}>
+      <NativeTabs.Trigger name="index">
+        <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'sun.max', selected: 'sun.max.fill' }} md="today" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="attendance">
+        <NativeTabs.Trigger.Label>Attendance</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'checkmark.circle', selected: 'checkmark.circle.fill' }} md="check_circle" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="timetable">
+        <NativeTabs.Trigger.Label>Timetable</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'calendar', selected: 'calendar' }} md="calendar_month" />
+      </NativeTabs.Trigger>
+    </NativeTabs>
   );
 }

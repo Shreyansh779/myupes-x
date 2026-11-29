@@ -1,7 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { GradientButton } from './GradientButton';
+import { Button } from './Button';
 
 type Props = { children: ReactNode };
 type State = { error: Error | null };
@@ -26,7 +26,7 @@ export class ErrorBoundary extends Component<Props, State> {
           {this.state.error.message}
         </Text>
         <View style={{ width: 200, marginTop: 8 }}>
-          <GradientButton label="Try again" icon="refresh" onPress={() => this.setState({ error: null })} />
+          <Button label="Try again" icon="refresh" onPress={() => this.setState({ error: null })} />
         </View>
       </View>
     );

@@ -1,117 +1,68 @@
 /**
- * MyUPES-X design tokens.
- * Brand pink #C40150 (the original SLCM brand) reimagined into a vivid,
- * high-energy system: deep ink surfaces, glassy cards, electric gradients.
+ * MyUPES-X tokens — soft neubrutalist bento: flat pastel tiles, ink outlines,
+ * hard offset shadows (light mode only), no gradients. Follows the phone's
+ * light/dark setting.
  */
 
-export const palette = {
-  // Brand
-  pink: '#E6005C',
-  pinkDeep: '#C40150',
-  pinkSoft: '#FF4D94',
-  magenta: '#FF2D78',
-  blue: '#2F6BFF',
-  blueDeep: '#1B3BE0',
-  cyan: '#22D3EE',
-  violet: '#8B5CF6',
-  mint: '#2DD4A7',
-  amber: '#FFB020',
-  coral: '#FF6B5E',
-
-  white: '#FFFFFF',
-  black: '#05060A',
+/** Tile fills. Text on a pastel tile is always `tileInk`. Colour = status. */
+export const pastel = {
+  mint: '#BFEBD2', // fine: can miss at least one
+  butter: '#FFE68F', // can't miss the next one
+  rose: '#FFC2CF', // below 75%
+  sky: '#C4E1FF', // neutral class tile
 } as const;
-
-// Flat, solid colours (no gradients, no purple/blue). Kept as 2-stop arrays so
-// existing call sites keep working; both stops are identical => renders solid.
-// `X[0]` is also used directly as an icon/accent colour.
-export const gradients = {
-  brand: ['#C40150', '#C40150'] as const, // UPES pink
-  sunset: ['#FF6B5E', '#FF6B5E'] as const, // coral
-  ocean: ['#17B890', '#17B890'] as const, // green (was blue)
-  violet: ['#E6005C', '#E6005C'] as const, // pink (was purple)
-  mint: ['#17B890', '#17B890'] as const, // green
-  amber: ['#F5A524', '#F5A524'] as const, // amber
-  night: ['#111113', '#111113'] as const,
-  aurora: ['#C40150', '#C40150'] as const, // pink
-};
+export const tileInk = '#111111';
 
 export interface AppTheme {
   mode: 'light' | 'dark';
   bg: string;
-  bgElevated: string;
-  card: string;
-  cardSolid: string;
-  glassBorder: string;
+  paper: string; // neutral tile fill
+  edge: string; // tile outline
+  hardShadow: boolean; // offset shadow only reads on a light ground
   text: string;
   textMuted: string;
   textFaint: string;
-  tint: string;
-  tintOn: string;
-  outline: string;
-  shadow: string;
-  success: string;
-  warning: string;
+  tint: string; // primary action fill (ink)
+  tintOn: string; // text on tint
+  outline: string; // hairlines, inputs
   danger: string;
-  tabBar: string;
+  // legacy names still read by login/common components
+  bgElevated: string;
+  cardSolid: string;
 }
 
 export const lightTheme: AppTheme = {
   mode: 'light',
-  bg: '#F5F6FB',
-  bgElevated: '#FFFFFF',
-  card: 'rgba(255,255,255,0.72)',
-  cardSolid: '#FFFFFF',
-  glassBorder: 'rgba(255,255,255,0.65)',
-  text: '#10121A',
-  textMuted: '#6B7180',
-  textFaint: '#9AA0AE',
-  tint: palette.pinkDeep,
+  bg: '#F3F2EE',
+  paper: '#FFFFFF',
+  edge: '#111111',
+  hardShadow: true,
+  text: '#111111',
+  textMuted: 'rgba(17,17,17,0.62)',
+  textFaint: 'rgba(17,17,17,0.45)',
+  tint: '#111111',
   tintOn: '#FFFFFF',
-  outline: 'rgba(16,18,26,0.08)',
-  shadow: 'rgba(23,25,40,0.18)',
-  success: palette.mint,
-  warning: palette.amber,
-  danger: palette.coral,
-  tabBar: 'rgba(255,255,255,0.86)',
+  outline: 'rgba(17,17,17,0.14)',
+  danger: '#C2183D',
+  bgElevated: '#FFFFFF',
+  cardSolid: '#FFFFFF',
 };
 
 export const darkTheme: AppTheme = {
   mode: 'dark',
-  bg: '#07080E',
-  bgElevated: '#10121C',
-  card: 'rgba(22,25,38,0.66)',
-  cardSolid: '#141828',
-  glassBorder: 'rgba(255,255,255,0.10)',
-  text: '#F2F3F8',
-  textMuted: '#9BA1B2',
-  textFaint: '#6A7084',
-  tint: palette.pink,
-  tintOn: '#FFFFFF',
-  outline: 'rgba(255,255,255,0.08)',
-  shadow: 'rgba(0,0,0,0.5)',
-  success: palette.mint,
-  warning: palette.amber,
-  danger: palette.coral,
-  tabBar: 'rgba(14,16,26,0.82)',
+  bg: '#141414',
+  paper: '#232323',
+  edge: '#000000',
+  hardShadow: false,
+  text: '#F3F2EE',
+  textMuted: 'rgba(243,242,238,0.62)',
+  textFaint: 'rgba(243,242,238,0.45)',
+  tint: '#F3F2EE',
+  tintOn: '#111111',
+  outline: 'rgba(243,242,238,0.14)',
+  danger: '#FF8FA6',
+  bgElevated: '#232323',
+  cardSolid: '#232323',
 };
 
-export const radius = { sm: 10, md: 16, lg: 22, xl: 30, pill: 999 };
-export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
-
-export const font = {
-  // System rounded gives the friendly gen-z feel without bundling a font.
-  display: 'System',
-  weightBlack: '800' as const,
-  weightBold: '700' as const,
-  weightSemi: '600' as const,
-  weightMed: '500' as const,
-};
-
-export const shadow = (c: string, e = 1) => ({
-  shadowColor: c,
-  shadowOpacity: 0.28 * e,
-  shadowRadius: 18 * e,
-  shadowOffset: { width: 0, height: 8 * e },
-  elevation: 8 * e,
-});
+export const radius = { sm: 10, md: 14, lg: 18, xl: 26, pill: 999 };

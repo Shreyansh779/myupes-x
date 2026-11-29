@@ -1,167 +1,166 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { useSyncExternalStore } from 'react';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getFailures, subscribeFailures } from '../../api/diag';
+import { Linking, View } from 'react-native';
 import { budget, isoDate, svc } from '../../api/services';
-import { SectionTitle } from '../../components/common';
+import type { AttendanceCourse, ClassSlot } from '../../api/types';
+import { Page } from '../../components/Page';
 import { Press } from '../../components/Press';
-import { ProgressRing } from '../../components/ProgressRing';
-import { Skeleton } from '../../components/Skeleton';
-import { SlotRow } from '../../components/SlotRow';
+import { PillButton, statusColor, Tile, TileText, type TileColor } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
-import { gradients, radius, useTheme } from '../../theme';
+import { markKey, matchCourse, useMarks, withMarks } from '../../store/marks';
+import { useTheme } from '../../theme';
 
-const GRAD_MAP: Record<string, keyof typeof gradients> = {
-  mint: 'mint', ocean: 'ocean', amber: 'amber', violet: 'violet', sunset: 'sunset', brand: 'brand',
-};
+const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
-const QUICK_LINKS = [
-  { key: 'attendance', label: 'Attendance', icon: 'checkmark-done-circle', grad: 'mint', route: '/attendance' },
-  { key: 'timetable', label: 'Timetable', icon: 'calendar', grad: 'brand', route: '/timetable' },
-  { key: 'events', label: 'Events', icon: 'sparkles', grad: 'sunset', route: '/calendar' },
-  { key: 'notifications', label: 'Alerts', icon: 'notifications', grad: 'amber', route: '/notifications' },
-] as const;
-
-export default function Home() {
+export default function Today() {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
-  const profile = useAsync(() => svc.profile());
-  const att = useAsync(() => svc.attendance());
-  const tt = useAsync(() => svc.timetable());
+  const now = new Date();
+  const today = isoDate(now);
+  const tomorrowDate = new Date(now);
+  tomorrowDate.setDate(now.getDate() + 1);
+  const tomorrow = isoDate(tomorrowDate);
 
-  const refreshing = profile.refreshing || att.refreshing || tt.refreshing;
-  const onRefresh = () => { profile.refresh(); att.refresh(); tt.refresh(); };
+  // This week + next, so "tomorrow" works on a Sunday too.
+  const tt = useAsync(async () => [...(await svc.timetable(0)), ...(await svc.timetable(1))]);
+  const att = useAsync((force) => svc.attendance(force));
+  const { marks, setMark } = useMarks();
 
-  const s = profile.data;
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const todays = (tt.data ?? []).filter((c) => c.date === isoDate(new Date())).sort((a, b) => a.start.localeCompare(b.start));
-  const weakest = [...(att.data?.courses ?? [])].sort((a, b) => a.percent - b.percent)[0];
-  const wb = weakest && budget(weakest.present, weakest.total);
+  const todays = (tt.data ?? []).filter((c) => c.date === today).sort((a, b) => a.start.localeCompare(b.start));
+  const tomorrows = (tt.data ?? []).filter((c) => c.date === tomorrow).sort((a, b) => a.start.localeCompare(b.start));
+  const nowHM = hm(now);
+  const featured = todays.find((c) => c.start <= nowHM && nowHM < c.end) ?? todays.find((c) => c.start > nowHM) ?? null;
+  const rest = todays.filter((c) => c !== featured);
+
+  const courseFor = (c: ClassSlot): AttendanceCourse | null => {
+    const m = matchCourse(att.data?.courses ?? [], c.courseName);
+    return m && withMarks(m, todays, marks);
+  };
+  const colorFor = (c: ClassSlot): TileColor => {
+    const m = courseFor(c);
+    return m ? statusColor(m.present, m.total) : 'sky';
+  };
+
+  // Subjects on today's list that can't take another absence.
+  const warn = [...new Map(todays.map((c) => [c.courseName, courseFor(c)])).values()]
+    .filter((m): m is AttendanceCourse => !!m && !(budget(m.present, m.total).safe && budget(m.present, m.total).n > 0));
+
+  const refreshing = tt.refreshing || att.refreshing;
+  const onRefresh = () => {
+    tt.refresh();
+    att.refresh();
+  };
 
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 14, paddingHorizontal: 18, paddingBottom: 40 }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.tint} />}>
-
-        {/* Pink header lives inside the scroll content so it moves with it. */}
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 150,
-            backgroundColor: gradients.brand[0], borderBottomLeftRadius: 36, borderBottomRightRadius: 36,
-          }}
-        />
-
-        <FailureBanner />
-
-        {/* greeting row */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 14, fontWeight: '600' }}>{greeting} 👋</Text>
-            {s ? (
-              <Text style={{ color: '#fff', fontSize: 24, fontWeight: '900', letterSpacing: -0.5 }} numberOfLines={1}>
-                {s.name.split(' ')[0]}
-              </Text>
-            ) : (
-              <Skeleton w={160} h={26} style={{ marginTop: 4, backgroundColor: 'rgba(255,255,255,0.3)' }} />
-            )}
-          </View>
-          <Press onPress={() => router.push('/notifications')} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name="notifications" size={22} color="#fff" />
-            <View style={{ position: 'absolute', top: 10, right: 11, width: 9, height: 9, borderRadius: 5, backgroundColor: '#FFE14D', borderWidth: 1.5, borderColor: '#fff' }} />
-          </Press>
+    <Page
+      eyebrow={now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}
+      title="Today"
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      right={
+        <Press onPress={() => router.push('/settings')} accessibilityLabel="Settings" hitSlop={10}>
+          <Ionicons name="settings-outline" size={24} color={t.text} />
+        </Press>
+      }>
+      {tt.loading ? (
+        <Tile>
+          <TileText muted>Loading your day…</TileText>
+        </Tile>
+      ) : todays.length === 0 ? (
+        <Tile>
+          <TileText style={{ fontSize: 18, fontWeight: '800' }}>No classes today</TileText>
+        </Tile>
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 }}>
+          {featured && <Featured c={featured} live={featured.start <= nowHM} mark={marks[markKey(featured)]} onMark={(v) => setMark(markKey(featured), v)} />}
+          {rest.map((c) => (
+            <Small key={c.id} c={c} color={colorFor(c)} started={c.start <= nowHM} mark={marks[markKey(c)]} onMark={(v) => setMark(markKey(c), v)} />
+          ))}
         </View>
+      )}
 
-        {/* hero: the subject closest to (or under) 75% — every subject needs 75% on its own */}
-        <Animated.View entering={FadeInDown.springify()}>
-          <Press onPress={() => router.push('/attendance')}>
-            <View style={{ padding: 18, borderRadius: radius.lg, backgroundColor: t.cardSolid, borderWidth: 1, borderColor: t.outline, flexDirection: 'row', alignItems: 'center' }}>
-              <View style={{ flex: 1, gap: 8, paddingRight: 12 }}>
-                <Text style={{ fontSize: 13, color: t.textMuted, fontWeight: '700' }}>{weakest ? 'LOWEST SUBJECT' : 'ATTENDANCE'}</Text>
-                {att.data ? (
-                  <>
-                    <Text style={{ fontSize: 15, color: t.text, fontWeight: '700' }} numberOfLines={2}>
-                      {weakest ? weakest.courseName : `${att.data.overallPercent}% overall`}
-                    </Text>
-                    {wb ? (
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: wb.safe ? t.success : t.danger }}>
-                        {wb.safe ? (wb.n ? `Can miss ${wb.n}` : "Can't miss the next one") : `Attend next ${wb.n} to reach 75%`}
-                      </Text>
-                    ) : null}
-                  </>
-                ) : (
-                  <Skeleton w={120} h={14} />
-                )}
-              </View>
-              {att.data ? (
-                <ProgressRing percent={weakest ? weakest.percent : att.data.overallPercent} size={112} stroke={11} sub={weakest ? 'lowest' : 'overall'} />
-              ) : (
-                <Skeleton w={112} h={112} r={56} />
-              )}
-            </View>
-          </Press>
-        </Animated.View>
+      {warn.length > 0 && (
+        <Tile color={warn.some((m) => !budget(m.present, m.total).safe) ? 'rose' : 'butter'} style={{ marginTop: 12 }}>
+          <TileText on="butter" muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>HEADS UP</TileText>
+          {warn.map((m) => {
+            const b = budget(m.present, m.total);
+            return (
+              <TileText key={m.courseCode} on="butter" style={{ fontSize: 15, fontWeight: '800', marginTop: 4 }}>
+                {b.safe ? `Can't miss ${m.courseName}` : `${m.courseName}: attend the next ${b.n}`}
+              </TileText>
+            );
+          })}
+        </Tile>
+      )}
 
-        {/* quick links */}
-        <View style={{ marginTop: 26 }}>
-          <SectionTitle title="Quick access" />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-            {QUICK_LINKS.map((q, i) => (
-              <Animated.View key={q.key} entering={FadeInDown.delay(60 + i * 40).springify()} style={{ width: '22%' }}>
-                <Press onPress={() => router.push(q.route as any)} style={{ alignItems: 'center', gap: 7 }}>
-                  <LinearGradient colors={gradients[GRAD_MAP[q.grad] ?? 'brand']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-                    style={{ width: 58, height: 58, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
-                    <Ionicons name={q.icon as any} size={25} color="#fff" />
-                  </LinearGradient>
-                  <Text style={{ fontSize: 11, color: t.textMuted, fontWeight: '700', textAlign: 'center' }}>{q.label}</Text>
-                </Press>
-              </Animated.View>
-            ))}
-          </View>
-        </View>
-
-        {/* next class */}
-        <View style={{ marginTop: 26 }}>
-          <SectionTitle title="Today's classes" action={<Press onPress={() => router.push('/timetable')}><Text style={{ color: t.tint, fontWeight: '700' }}>See all</Text></Press>} />
-          {!tt.data ? (
-            <Skeleton h={70} r={radius.lg} />
-          ) : todays.length ? (
-            todays.map((c) => <SlotRow key={c.id} c={c} />)
-          ) : (
-            <View style={{ backgroundColor: t.cardSolid, borderRadius: radius.lg, padding: 20, alignItems: 'center', borderWidth: 1, borderColor: t.outline }}>
-              <Text style={{ fontSize: 28 }}>🎉</Text>
-              <Text style={{ color: t.text, fontWeight: '700', marginTop: 6 }}>No classes today</Text>
-              <Text style={{ color: t.textMuted, fontSize: 13 }}>Enjoy your day off!</Text>
-            </View>
-          )}
-        </View>
-
-      </ScrollView>
-    </View>
+      {!tt.loading && (
+        <Tile style={{ marginTop: 12 }}>
+          <TileText muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>TOMORROW</TileText>
+          <TileText style={{ fontSize: 15, fontWeight: '800', marginTop: 3 }}>
+            {tomorrows.length ? `${tomorrows.length} class${tomorrows.length > 1 ? 'es' : ''} · first at ${tomorrows[0].start}` : 'No classes'}
+          </TileText>
+        </Tile>
+      )}
+    </Page>
   );
 }
 
-/** Shows which live calls failed and why, so an empty screen is never silent. */
-function FailureBanner() {
-  const t = useTheme();
-  const failures = useSyncExternalStore(subscribeFailures, getFailures);
-  if (!failures.length) return null;
+/** The class happening now (or next): the big tile, with Join for online classes. */
+function Featured({ c, live, mark, onMark }: { c: ClassSlot; live: boolean; mark?: boolean; onMark: (v: boolean | null) => void }) {
   return (
-    <View style={{ backgroundColor: t.cardSolid, borderRadius: 14, padding: 12, marginBottom: 14, borderWidth: 1, borderColor: t.danger, gap: 4 }}>
-      <Text style={{ color: t.danger, fontWeight: '800', fontSize: 13 }}>Couldn't load live data</Text>
-      {failures.map((f) => (
-        <Text key={f.what} style={{ color: t.textMuted, fontSize: 12 }} selectable>
-          {f.what}: {f.message}
-        </Text>
-      ))}
-      <Text style={{ color: t.textFaint, fontSize: 11 }}>Pull down to retry.</Text>
+    <Tile style={{ width: '100%' }}>
+      <TileText muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>
+        {live ? 'NOW' : 'NEXT'} · {c.start}–{c.end}
+      </TileText>
+      <TileText style={{ fontSize: 19, fontWeight: '900', marginTop: 3, letterSpacing: -0.3 }}>{c.courseName}</TileText>
+      <TileText muted style={{ fontSize: 13, fontWeight: '600', marginTop: 2 }}>
+        {[c.room, c.faculty].filter(Boolean).join(' · ')}
+      </TileText>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, alignItems: 'center' }}>
+        {c.link && <PillButton filled label="Join class ↗" a11y={`Join ${c.courseName} online`} onPress={() => Linking.openURL(c.link!)} />}
+        {live && <Attend mark={mark} onMark={onMark} on="paper" />}
+      </View>
+    </Tile>
+  );
+}
+
+/** Any other class today: half width, coloured by that subject's status. */
+function Small({ c, color, started, mark, onMark }: { c: ClassSlot; color: TileColor; started: boolean; mark?: boolean; onMark: (v: boolean | null) => void }) {
+  return (
+    <Tile color={color} style={{ width: '48%' }}>
+      <TileText on={color} muted style={{ fontSize: 11, fontWeight: '800' }}>
+        {c.start}
+      </TileText>
+      <TileText on={color} numberOfLines={2} style={{ fontSize: 14, fontWeight: '800', marginTop: 2 }}>
+        {c.courseName}
+      </TileText>
+      {started ? (
+        <View style={{ marginTop: 8 }}>
+          <Attend mark={mark} onMark={onMark} on={color} />
+        </View>
+      ) : (
+        <TileText on={color} muted style={{ fontSize: 12, fontWeight: '600', marginTop: 4 }} numberOfLines={1}>
+          {c.room ?? ''}
+        </TileText>
+      )}
+    </Tile>
+  );
+}
+
+/** "Attended?" ✓ / ✕, or the mark with an Undo. */
+function Attend({ mark, onMark, on }: { mark?: boolean; onMark: (v: boolean | null) => void; on: TileColor }) {
+  if (mark !== undefined)
+    return (
+      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+        <TileText on={on} style={{ fontSize: 13, fontWeight: '800' }}>{mark ? '✓ Attended' : '✕ Missed'}</TileText>
+        <Press onPress={() => onMark(null)} accessibilityLabel="Undo mark" hitSlop={10}>
+          <TileText on={on} muted style={{ fontSize: 13, fontWeight: '700', textDecorationLine: 'underline' }}>Undo</TileText>
+        </Press>
+      </View>
+    );
+  return (
+    <View style={{ flexDirection: 'row', gap: 6 }}>
+      <PillButton label="✓" a11y="Mark attended" onPress={() => onMark(true)} />
+      <PillButton label="✕" a11y="Mark missed" onPress={() => onMark(false)} />
     </View>
   );
 }

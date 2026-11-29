@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import * as client from '../api/client';
 import { onSessionExpired } from '../api/diag';
+import { clearCache } from '../api/services';
 
 type AuthState = {
   ready: boolean;
@@ -31,11 +32,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signIn = async (userId: string, password: string) => {
+    clearCache();
     await client.login(userId, password);
     setSignedIn(true);
   };
 
   const signOut = async () => {
+    clearCache();
     await client.logout();
     setSignedIn(false);
   };

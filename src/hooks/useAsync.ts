@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 /** Minimal data-fetch hook with loading + pull-to-refresh support. */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []) {
+export function useAsync<T>(fn: (isRefresh: boolean) => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -9,7 +9,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const run = useCallback(async (isRefresh = false) => {
     isRefresh ? setRefreshing(true) : setLoading(true);
     try {
-      setData(await fn());
+      setData(await fn(isRefresh));
     } finally {
       setLoading(false);
       setRefreshing(false);
