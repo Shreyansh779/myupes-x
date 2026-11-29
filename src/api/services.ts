@@ -1,5 +1,6 @@
 import { api, bootstrap, sessionStore } from './client';
 import { peek, put } from './cache';
+import { cleanName } from './lms';
 import * as lms from './lms';
 import { clearFailure, notifyStale, reportFailure } from './diag';
 import { EP } from './endpoints';
@@ -169,7 +170,7 @@ export const svc = {
           .sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time));
         return {
           courseCode: String(c.CohortCode || c.CourseId || c.CourseName),
-          courseName: c.CourseName ?? '',
+          courseName: cleanName(c.CourseName ?? ''),
           present,
           total,
           percent: pct(present, total),
@@ -219,7 +220,7 @@ export const svc = {
           start: to24h(s.SlotStartTime),
           end: to24h(s.SlotEndTime),
           courseCode: mod.ModuleCode ?? '',
-          courseName: mod.ModuleName ?? 'Class',
+          courseName: cleanName(mod.ModuleName ?? 'Class'),
           faculty: s.TeacherList?.[0]?.Name,
           room: fp.VenueName ?? fp.VenueCode,
           link: /^https?:\/\//i.test(link) ? link : undefined,
