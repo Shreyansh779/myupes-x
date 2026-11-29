@@ -37,9 +37,9 @@ export default function Login() {
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 22, paddingTop: insets.top + 24, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
           <View style={{ marginBottom: 24 }}>
             <Tile color="butter" style={{ width: 64, alignItems: 'center', marginBottom: 16 }}>
-              <TileText on="butter" style={{ fontSize: 30, fontWeight: '900' }}>U</TileText>
+              <TileText on="butter" style={{ fontSize: 30, fontWeight: '900' }}>T</TileText>
             </Tile>
-            <Text style={{ fontSize: 34, fontWeight: '900', color: t.text, letterSpacing: -1 }}>MyUPES-X</Text>
+            <Text style={{ fontSize: 34, fontWeight: '900', color: t.text, letterSpacing: -1 }}>Today</Text>
             <Text style={{ fontSize: 15, color: t.textMuted, fontWeight: '600', marginTop: 2 }}>Sign in with your UPES email</Text>
           </View>
 

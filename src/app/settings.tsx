@@ -104,7 +104,7 @@ export default function Settings() {
         </Press>
 
         <Text style={{ textAlign: 'center', color: t.textFaint, fontSize: 12, marginTop: 4 }}>
-          MyUPES-X · build {process.env.EXPO_PUBLIC_BUILD_SHA ?? 'dev'} · unofficial client
+          Today · build {process.env.EXPO_PUBLIC_BUILD_SHA ?? 'dev'} · unofficial client
         </Text>
       </ScrollView>
     </View>

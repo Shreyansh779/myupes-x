@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "MyUPES-X",
+    "name": "Today",
     "slug": "myupes-x",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -19,7 +19,7 @@
     "android": {
       "package": "com.myupesx.app",
       "adaptiveIcon": {
-        "backgroundColor": "#C40150",
+        "backgroundColor": "#FFE68F",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
@@ -34,10 +34,12 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#C40150",
+          "backgroundColor": "#F3F2EE",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120,
-          "dark": { "backgroundColor": "#07080E" }
+          "imageWidth": 160,
+          "dark": {
+            "backgroundColor": "#141414"
+          }
         }
       ]
     ],

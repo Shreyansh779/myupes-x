@@ -57,7 +57,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: prebuilt-app
-          key: ${{ runner.os }}-app-v1-${{ hashFiles('package-lock.json', 'app.json', 'assets/images/**') }}
+          key: ${{ runner.os }}-app-v2-${{ hashFiles('package-lock.json', 'app.json', 'assets/images/**') }}
 
       - name: JS-only rebuild (swap bundle into cached app)
         if: steps.appcache.outputs.cache-hit == 'true'
@@ -72,7 +72,7 @@ jobs:
           chmod +x "$HERMESC"
           "$HERMESC" -emit-binary -O -max-diagnostic-width=80 -out "$APP/main.jsbundle" /tmp/main.jsbundle
           rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
-          mkdir -p dist && zip -qr dist/MyUPES-X-unsigned.ipa Payload
+          mkdir -p dist && zip -qr dist/Today-unsigned.ipa Payload
           ls -lh dist/*.ipa
 
       # Compiler cache: keys on file CONTENT, so it hits even when RN regenerates
@@ -115,9 +115,9 @@ jobs:
             ~/Library/Caches/CocoaPods
             ~/.cocoapods/repos
             ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-iosproj-v2-${{ hashFiles('package-lock.json', 'app.json') }}
+          key: ${{ runner.os }}-iosproj-v3-${{ hashFiles('package-lock.json', 'app.json') }}
           restore-keys: |
-            ${{ runner.os }}-iosproj-v2-
+            ${{ runner.os }}-iosproj-v3-
 
       - name: Expo prebuild (skip on exact cache hit)
         if: steps.appcache.outputs.cache-hit != 'true' && steps.nativecache.outputs.cache-hit != 'true'
@@ -180,7 +180,7 @@ jobs:
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          IPA="$GITHUB_WORKSPACE/dist/MyUPES-X-unsigned.ipa"
+          IPA="$GITHUB_WORKSPACE/dist/Today-unsigned.ipa"
           zip -qr "$IPA" Payload
           echo "Built $IPA"
           ls -lh "$IPA"
@@ -201,7 +201,7 @@ jobs:
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MyUPES-X-unsigned-ipa
+          name: Today-unsigned-ipa
           path: dist/*.ipa
           if-no-files-found: error
           retention-days: 30
