@@ -114,10 +114,12 @@ export async function courses(): Promise<LmsCourse[]> {
     list = all.filter((c) => c.visible !== 0 && !c.hidden && (!c.enddate || c.enddate * 1000 > now));
   }
   const live = list.filter((c) => c.visible !== 0 && !c.hidden);
-  // If names carry a "_SemN" tag, keep only the highest sem (drops stray older-term courses).
-  const semOf = (c: any) => Number(String(c.fullname ?? c.shortname ?? '').match(/Sem\s*(\d+)/i)?.[1] ?? 0);
+  // Current-term courses are tagged "…_SemN". Keep only those, at the highest sem
+  // (this is what the attendance-ios-app does, and it drops untagged past courses
+  // like "Leading Conversations"). If nothing is tagged, keep all rather than hide.
+  const semOf = (c: any) => Number(String(c.fullname ?? c.shortname ?? '').match(/_Sem\s*(\d+)\s*$/i)?.[1] ?? 0);
   const maxSem = Math.max(0, ...live.map(semOf));
-  const current = maxSem ? live.filter((c) => { const n = semOf(c); return n === maxSem || n === 0; }) : live;
+  const current = maxSem ? live.filter((c) => semOf(c) === maxSem) : live;
   return current.map((c) => ({
     id: c.id,
     name: cleanName(c.fullname || c.shortname || `Course ${c.id}`),
@@ -176,47 +178,41 @@ function rawContents(courseId: number): Promise<any[]> {
   return p;
 }
 
-/** Sections + activities of one course. Delegated subsections are shown as their
- *  own sections (Unit-4 etc.); the 'subsection' pointer rows are dropped so the
- *  real content appears directly instead of a dead "nothing to show" row. */
+/** Sections + activities of one course. A teacher's section keeps its own heading,
+ *  and each subsection's real content is pulled IN under it (so nothing disappears);
+ *  any delegated section we couldn't place is appended on its own rather than lost. */
 export async function courseContents(courseId: number): Promise<LmsSection[]> {
   const sections = await rawContents(courseId);
-  return sections
-    .map((s) => ({
+  const delegated = sections.filter((s: any) => s.component); // Unit-x etc. live here
+  const used = new Set<number>();
+  // Expand a module list: replace each subsection pointer with its section's modules.
+  const expand = (modules: any[], depth = 0): any[] =>
+    depth > 6
+      ? []
+      : (modules ?? []).flatMap((m: any) => {
+          if (m.modname === 'label') return [];
+          if (m.modname === 'subsection') {
+            const sec =
+              delegated.find((s: any) => m.instance != null && Number(s.itemid) === Number(m.instance)) ??
+              delegated.find((s: any) => cleanName(s.name || '') === cleanName(m.name || ''));
+            if (sec) used.add(sec.id);
+            return sec ? expand(sec.modules ?? [], depth + 1) : [];
+          }
+          return [m];
+        });
+
+  const top = sections
+    .filter((s: any) => !s.component)
+    .map((s: any) => ({ id: s.id, name: cleanName(s.name || 'Section'), modules: expand(s.modules).map(mapModule) }));
+  // Safety net: any delegated section not pulled into a teacher section is shown on its own.
+  const orphans = delegated
+    .filter((s: any) => !used.has(s.id))
+    .map((s: any) => ({
       id: s.id,
       name: cleanName(s.name || 'Section'),
       modules: (s.modules ?? []).filter((m: any) => m.modname !== 'label' && m.modname !== 'subsection').map(mapModule),
-    }))
-    .filter((s) => s.modules.length);
-}
-
-/**
- * Keep only the sections that are YOUR teachers' (every word of a teacher's name
- * appears in the section title), plus sections that belong to no teacher at all
- * (General, batch packs, shared material). Mirrors the attendance-ios-app filter.
- * With no known teachers for the course, nothing is hidden.
- */
-const HON = new Set(['dr', 'prof', 'mr', 'mrs', 'ms']);
-const nameWords = (s: string) => (s || '').toLowerCase().replace(/[^a-z]+/g, ' ').split(' ').filter((w) => w.length >= 2 && !HON.has(w));
-function isTeacherSection(title: string, teachers: string[]): boolean {
-  const have = nameWords(title);
-  return teachers.some((t) => {
-    const want = nameWords(t);
-    return want.length > 0 && want.every((w) => have.includes(w));
-  });
-}
-function personish(title: string): boolean {
-  const s = (title || '').replace(/[_|.]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/^(dr|prof|mr|mrs|ms)[\s.]/i.test(s)) return true;
-  const w = s.split(' ');
-  return w.length >= 2 && /^[A-Za-z]{3,}$/.test(w[0]) && /^[A-Za-z]{2,}$/.test(w[1]);
-}
-export function visibleSections(sections: LmsSection[], teachers: string[]): LmsSection[] {
-  if (!teachers.length) return sections;
-  return sections.filter((sec) => {
-    const core = sec.name.replace(/\([^)]*\)/g, ' ');
-    return isTeacherSection(core, teachers) || !personish(core);
-  });
+    }));
+  return [...top, ...orphans].filter((s) => s.modules.length);
 }
 
 export type LmsFile = { name: string; url: string };
