@@ -174,6 +174,35 @@ export async function courseContents(courseId: number): Promise<LmsSection[]> {
     .filter((s) => s.modules.length);
 }
 
+/**
+ * Keep only the sections that are YOUR teachers' (every word of a teacher's name
+ * appears in the section title), plus sections that belong to no teacher at all
+ * (General, batch packs, shared material). Mirrors the attendance-ios-app filter.
+ * With no known teachers for the course, nothing is hidden.
+ */
+const HON = new Set(['dr', 'prof', 'mr', 'mrs', 'ms']);
+const nameWords = (s: string) => (s || '').toLowerCase().replace(/[^a-z]+/g, ' ').split(' ').filter((w) => w.length >= 2 && !HON.has(w));
+function isTeacherSection(title: string, teachers: string[]): boolean {
+  const have = nameWords(title);
+  return teachers.some((t) => {
+    const want = nameWords(t);
+    return want.length > 0 && want.every((w) => have.includes(w));
+  });
+}
+function personish(title: string): boolean {
+  const s = (title || '').replace(/[_|.]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(dr|prof|mr|mrs|ms)[\s.]/i.test(s)) return true;
+  const w = s.split(' ');
+  return w.length >= 2 && /^[A-Za-z]{3,}$/.test(w[0]) && /^[A-Za-z]{2,}$/.test(w[1]);
+}
+export function visibleSections(sections: LmsSection[], teachers: string[]): LmsSection[] {
+  if (!teachers.length) return sections;
+  return sections.filter((sec) => {
+    const core = sec.name.replace(/\([^)]*\)/g, ' ');
+    return isTeacherSection(core, teachers) || !personish(core);
+  });
+}
+
 export type LmsFile = { name: string; url: string };
 export type ModuleChild = { id: number; name: string; kind: string; files: LmsFile[] };
 export type ModuleDetail = {
