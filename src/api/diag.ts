@@ -50,6 +50,12 @@ export function onStale(fn: (at: number) => void) {
     staleSubs.delete(fn);
   };
 }
+let quietUntil = 0;
+/** Background refreshes (app reopened) fail quietly: the cached data is already on screen. */
+export function beQuiet(ms: number) {
+  quietUntil = Date.now() + ms;
+}
 export function notifyStale(at: number) {
+  if (Date.now() < quietUntil) return;
   staleSubs.forEach((s) => s(at));
 }

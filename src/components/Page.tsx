@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getFailures, subscribeFailures } from '../api/diag';
+import { beQuiet, getFailures, subscribeFailures } from '../api/diag';
 import { useTheme } from '../theme';
 import { Tile, TileText } from './Tile';
 
@@ -32,7 +32,12 @@ export function Page({
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
-        refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={t.text} /> : undefined}>
+        refreshControl={
+          onRefresh ? (
+            // A pull is deliberate, so a failure should be reported even right after a quiet reopen.
+            <RefreshControl refreshing={!!refreshing} onRefresh={() => { beQuiet(0); onRefresh(); }} tintColor={t.text} />
+          ) : undefined
+        }>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 16 }}>
           <View style={{ flex: 1 }}>
             {eyebrow ? <Text style={{ fontSize: 13, fontWeight: '700', color: t.textMuted }}>{eyebrow}</Text> : null}

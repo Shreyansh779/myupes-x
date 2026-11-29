@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { peek } from '../api/cache';
+import { beQuiet } from '../api/diag';
 import { clearCache, svc } from '../api/services';
 import type { AttendanceSummary, StudentInfo } from '../api/types';
 import { Press } from '../components/Press';
@@ -34,6 +35,7 @@ export default function Settings() {
 
   const refreshNow = async () => {
     setBusy(true);
+    beQuiet(0);
     clearCache();
     await Promise.all([svc.attendance(true), svc.profile()]);
     setBusy(false);
