@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Alert, Linking, ScrollView, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, Linking, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { moduleDetail, openFile } from '../../api/lms';
 import { Press } from '../../components/Press';
 import { PillButton, Tile, TileText } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
-import { useTheme } from '../../theme';
+import { tileInk, useTheme } from '../../theme';
 
 const KIND_LABEL: Record<string, string> = {
   assign: 'Assignment',
@@ -107,12 +108,16 @@ export default function Item() {
 
 function FileList({ title, files }: { title: string; files: { name: string; url: string }[] }) {
   const t = useTheme();
+  const [busy, setBusy] = useState(-1);
   if (!files.length) return null;
-  const open = async (f: { name: string; url: string }) => {
+  const open = async (f: { name: string; url: string }, i: number) => {
+    setBusy(i);
     try {
       await openFile(f.url, f.name);
     } catch (e: any) {
       Alert.alert("Couldn't open file", e?.message ?? 'Try again.');
+    } finally {
+      setBusy(-1);
     }
   };
   return (
@@ -120,11 +125,11 @@ function FileList({ title, files }: { title: string; files: { name: string; url:
       <TileText style={{ fontSize: 13, fontWeight: '800', color: t.textMuted, marginTop: 8 }}>{title}</TileText>
       <Tile style={{ paddingVertical: 4 }}>
         {files.map((f, i) => (
-          <Press key={i} onPress={() => open(f)} accessibilityRole="button" accessibilityLabel={`Open ${f.name}`}>
+          <Press key={i} onPress={() => open(f, i)} accessibilityRole="button" accessibilityLabel={`Open ${f.name}`}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.outline }}>
               <Ionicons name="document-outline" size={20} color={t.text} />
               <TileText style={{ flex: 1, fontSize: 14, fontWeight: '700' }} numberOfLines={2}>{f.name}</TileText>
-              <Ionicons name="eye-outline" size={18} color={t.textFaint} />
+              {busy === i ? <ActivityIndicator size="small" color={tileInk} /> : <Ionicons name="eye-outline" size={18} color={t.textFaint} />}
             </View>
           </Press>
         ))}

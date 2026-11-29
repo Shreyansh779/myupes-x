@@ -81,3 +81,78 @@ export function buildSections(raw: any[]): LmsSection[] {
 export function allModules(sections: LmsSection[]): LmsModule[] {
   return sections.flatMap((s) => [...s.modules, ...allModules(s.subsections)]);
 }
+
+/** cmid -> module detail, from core_course_get_contents (which carries files/intro). */
+function moduleIndex(contents: any[]): Map<number, LmsModule> {
+  const idx = new Map<number, LmsModule>();
+  for (const s of Array.isArray(contents) ? contents : [])
+    for (const m of Array.isArray(s?.modules) ? s.modules : []) if (m?.id != null) idx.set(Number(m.id), mapModule(m));
+  return idx;
+}
+
+/**
+ * Build the real course tree from core_courseformat_get_state (reliable parent/child
+ * links via parentsectionid) enriched with files/intro from core_course_get_contents.
+ * This is how the attendance-ios-app does it. Returns null if the state is unusable,
+ * so the caller can fall back to the contents-only heuristic.
+ */
+export function buildFromState(stateResp: any, contents: any[]): LmsSection[] | null {
+  const st = typeof stateResp?.state === 'string' ? safeParse(stateResp.state) : stateResp;
+  const sections: any[] = Array.isArray(st?.section) ? st.section : [];
+  const cms: any[] = Array.isArray(st?.cm) ? st.cm : [];
+  if (!sections.length) return null;
+
+  const secById = new Map<number, any>(sections.map((s) => [Number(s.id), s]));
+  const cmById = new Map<number, any>(cms.map((c) => [Number(c.id), c]));
+  const byId = moduleIndex(contents);
+  const order: number[] = Array.isArray(st?.course?.sectionlist) ? st.course.sectionlist.map(Number) : sections.map((s) => Number(s.id));
+
+  const childrenOf = new Map<number, any[]>();
+  for (const s of sections) {
+    const p = s.parentsectionid;
+    if (p != null && secById.has(Number(p)) && Number(p) !== Number(s.id)) {
+      const arr = childrenOf.get(Number(p)) ?? [];
+      arr.push(s);
+      childrenOf.set(Number(p), arr);
+    }
+  }
+
+  const build = (sec: any): LmsSection => {
+    const modules: LmsModule[] = [];
+    for (const cmid of Array.isArray(sec.cmlist) ? sec.cmlist : []) {
+      const basic = cmById.get(Number(cmid));
+      if (basic && basic.uservisible === false) continue; // hidden from this student
+      if (basic && /^subsection$/i.test(String(basic.modname ?? ''))) continue; // pointer row
+      const m =
+        byId.get(Number(cmid)) ??
+        (basic
+          ? { id: Number(cmid), name: cleanName(basic.name ?? ''), kind: String(basic.modname ?? '').toLowerCase(), url: basic.url ?? null, intro: '', files: [], link: null }
+          : null);
+      if (!m) continue;
+      if (m.kind === 'label' && !m.intro && !m.link) continue;
+      modules.push(m);
+    }
+    const subsections = (childrenOf.get(Number(sec.id)) ?? [])
+      .filter((c) => c.visible !== false && c.uservisible !== false)
+      .map(build);
+    return { id: Number(sec.id), name: cleanName(sec.title ?? '') || 'Section', modules, subsections };
+  };
+
+  const isTop = (s: any) => s && (s.parentsectionid == null || !secById.has(Number(s.parentsectionid)) || Number(s.parentsectionid) === Number(s.id));
+  const seen = new Set<number>();
+  const top = order
+    .map((id) => secById.get(id))
+    .filter((s) => s && isTop(s) && !seen.has(Number(s.id)) && (seen.add(Number(s.id)), true))
+    .filter((s) => s.visible !== false)
+    .map(build);
+  const hasAny = (s: LmsSection): boolean => s.modules.length > 0 || s.subsections.some(hasAny);
+  return top.filter(hasAny);
+}
+
+function safeParse(s: string): any {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+}

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Linking } from 'react-native';
 import { sessionStore } from './client';
-import { allModules, buildSections } from './lmsStructure';
+import { allModules, buildFromState, buildSections } from './lmsStructure';
 import { cleanName, htmlToText, localFileName, tokenFileUrl } from './text';
 import type { LmsCourse, LmsDeadline, LmsFile, LmsSection } from './types';
 
@@ -157,9 +157,23 @@ function rawContents(courseId: number): Promise<any[]> {
   return p;
 }
 
+/** Course format state (reliable section tree), cached per course. */
+const stateCache = new Map<number, Promise<any>>();
+function courseState(courseId: number): Promise<any> {
+  let p = stateCache.get(courseId);
+  if (!p) {
+    p = call<any>('core_courseformat_get_state', { courseid: courseId }).catch(() => null);
+    stateCache.set(courseId, p);
+  }
+  return p;
+}
+
 /** Sections (with nested subsections) of a course. */
 export async function courseContents(courseId: number): Promise<LmsSection[]> {
-  return buildSections(await rawContents(courseId));
+  const contents = await rawContents(courseId);
+  const state = await courseState(courseId);
+  // The state gives the true parent/child tree; fall back to the contents heuristic.
+  return buildFromState(state, contents) ?? buildSections(contents);
 }
 
 export type ModuleDetail = {
@@ -241,5 +255,6 @@ export async function clearLms() {
   tokenCache = null;
   userIdCache = null;
   rawCache.clear();
+  stateCache.clear();
   await AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
 }
