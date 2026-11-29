@@ -3,7 +3,7 @@ import { peek, put } from './cache';
 import * as lms from './lms';
 import { clearFailure, notifyStale, reportFailure } from './diag';
 import { EP } from './endpoints';
-import type { AttendanceSummary, ClassSlot, LmsCourse, LmsDeadline, LmsGrade, Session, StudentInfo } from './types';
+import type { AttendanceSummary, ClassSlot, LmsCourse, LmsDeadline, Session, StudentInfo } from './types';
 
 /**
  * Run a live call. Success is saved to the on-phone cache. On failure, the last
@@ -186,9 +186,6 @@ export const svc = {
 
   lmsCourses: () =>
     liveOr<LmsCourse[]>('Courses', 'lms:courses', [], () => lms.courses()),
-
-  lmsGrades: () =>
-    liveOr<Record<number, LmsGrade>>('Grades', 'lms:grades', {}, () => lms.grades()),
 
   timetable: (weekOffset = 0) =>
     liveOr<ClassSlot[]>('Timetable', ttKey(weekOffset), [], async () => {

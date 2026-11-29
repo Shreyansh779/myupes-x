@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Linking, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { courseContents, courseGrades, withToken } from '../../api/lms';
+import { courseContents, courseGrades, openInApp } from '../../api/lms';
 import type { LmsModule, LmsSection } from '../../api/types';
 import { Press } from '../../components/Press';
 import { Tile, TileText } from '../../components/Tile';
@@ -30,10 +30,10 @@ export default function Course() {
   const content = useAsync(() => courseContents(courseId), [id]);
   const grades = useAsync(() => courseGrades(courseId), [id]);
 
-  const openModule = async (m: LmsModule) => {
-    if (m.files.length === 1) return Linking.openURL(await withToken(m.files[0].url));
-    if (m.url) return Linking.openURL(m.url);
-    if (m.files[0]) return Linking.openURL(await withToken(m.files[0].url));
+  const openModule = (m: LmsModule) => {
+    if (m.files.length === 1) return openInApp(m.files[0].url, true);
+    if (m.url) return openInApp(m.url);
+    if (m.files[0]) return openInApp(m.files[0].url, true);
   };
 
   return (

@@ -1,6 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as WebBrowser from 'expo-web-browser';
 import { sessionStore } from './client';
-import type { LmsCourse, LmsDeadline, LmsGrade, LmsSection } from './types';
+import type { LmsCourse, LmsDeadline, LmsSection } from './types';
+
+/** Moodle names arrive HTML-escaped and tagged with a term suffix ("… &amp; … _Sem5"). */
+export function cleanName(s: string): string {
+  return (s || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s*[_-]\s*Sem\s*\d+\s*$/i, '')
+    .trim();
+}
 
 /**
  * UPES LMS = Moodle. The official "UPES LMS" app is the Moodle Mobile app with a
@@ -78,13 +91,20 @@ async function userId(): Promise<number> {
   return (userIdCache = info.userid);
 }
 
-/** Enrolled courses. */
+/** Current-term enrolled courses. */
 export async function courses(): Promise<LmsCourse[]> {
   const uid = await userId();
   const list = await call<any[]>('core_enrol_get_users_courses', { userid: uid });
-  return (list ?? []).map((c) => ({
+  const now = Date.now();
+  // Current = visible, not hidden, not ended.
+  const live = (list ?? []).filter((c) => c.visible !== 0 && !c.hidden && (!c.enddate || c.enddate * 1000 > now));
+  // Course names carry a "_SemN" tag; keep only the highest sem (plus untagged current courses).
+  const semOf = (c: any) => Number(String(c.fullname ?? c.shortname ?? '').match(/Sem\s*(\d+)/i)?.[1] ?? 0);
+  const maxSem = Math.max(0, ...live.map(semOf));
+  const current = maxSem ? live.filter((c) => { const n = semOf(c); return n === maxSem || n === 0; }) : live;
+  return current.map((c) => ({
     id: c.id,
-    name: c.fullname || c.shortname || `Course ${c.id}`,
+    name: cleanName(c.fullname || c.shortname || `Course ${c.id}`),
     short: c.shortname,
     progress: typeof c.progress === 'number' ? c.progress : null,
   }));
@@ -99,20 +119,12 @@ export async function deadlines(limit = 30): Promise<LmsDeadline[]> {
   });
   return (r?.events ?? []).map((e) => ({
     id: e.id,
-    title: e.name,
-    course: e.course?.fullname ?? e.course?.shortname ?? '',
+    title: cleanName(e.name),
+    course: cleanName(e.course?.fullname ?? e.course?.shortname ?? ''),
     due: (e.timesort ?? e.timestart) * 1000,
     kind: e.modulename ?? 'event',
     url: e.url ?? e.viewurl ?? null,
   }));
-}
-
-/** Overall grade per course, keyed by course id. */
-export async function grades(): Promise<Record<number, LmsGrade>> {
-  const r = await call<{ grades: any[] }>('gradereport_overview_get_course_grades');
-  const out: Record<number, LmsGrade> = {};
-  for (const g of r?.grades ?? []) out[g.courseid] = { courseId: g.courseid, grade: g.grade ?? null, rawgrade: g.rawgrade ?? null };
-  return out;
 }
 
 /** Grade items within one course. */
@@ -130,10 +142,10 @@ export async function courseContents(courseId: number): Promise<LmsSection[]> {
   const sections = await call<any[]>('core_course_get_contents', { courseid: courseId });
   return (sections ?? []).map((s) => ({
     id: s.id,
-    name: s.name || 'Section',
+    name: cleanName(s.name || 'Section'),
     modules: (s.modules ?? []).map((m: any) => ({
       id: m.id,
-      name: m.name,
+      name: cleanName(m.name),
       kind: m.modname,
       url: m.url ?? null,
       // File activities carry their download links; the token lets us open them.
@@ -146,6 +158,26 @@ export async function courseContents(courseId: number): Promise<LmsSection[]> {
 export async function withToken(url: string): Promise<string> {
   const wstoken = await token();
   return `${url}${url.includes('?') ? '&' : '?'}token=${wstoken}`;
+}
+
+/** Wrap any Moodle URL so it opens already logged in (same trick the LMS app uses). */
+async function autologinUrl(target: string): Promise<string> {
+  try {
+    const uid = await userId();
+    const d = await call<{ key: string; autologinurl: string }>('tool_mobile_get_autologin_key');
+    if (d?.autologinurl && d?.key) {
+      return `${d.autologinurl}?userid=${uid}&key=${d.key}&urltogo=${encodeURIComponent(target)}`;
+    }
+  } catch {
+    /* key has a cooldown and can be disabled; fall back to the raw URL */
+  }
+  return target;
+}
+
+/** Open LMS content inside the app (an in-app Safari sheet, not a separate browser). */
+export async function openInApp(url: string, isFile = false) {
+  const final = isFile ? await withToken(url) : await autologinUrl(url);
+  await WebBrowser.openBrowserAsync(final, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET });
 }
 
 /** Drop the cached + stored token (sign-out). */

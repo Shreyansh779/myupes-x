@@ -1,11 +1,14 @@
 import { router } from 'expo-router';
-import { Linking, View } from 'react-native';
+import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { peek } from '../../api/cache';
+import { openInApp } from '../../api/lms';
 import { svc } from '../../api/services';
-import type { LmsCourse, LmsDeadline, LmsGrade } from '../../api/types';
+import type { LmsCourse, LmsDeadline } from '../../api/types';
 import { Page } from '../../components/Page';
 import { PillButton, Tile, TileText } from '../../components/Tile';
+import { Ionicons } from '@expo/vector-icons';
+import { tileInk } from '../../theme';
 import { useAsync } from '../../hooks/useAsync';
 import { useForeground } from '../../hooks/useForeground';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
@@ -29,13 +32,11 @@ export default function Lms() {
   const fg = useForeground();
   const dl = useAsync((f) => svc.lmsDeadlines(), [fg], peek<LmsDeadline[]>('lms:deadlines')?.data ?? null);
   const co = useAsync((f) => svc.lmsCourses(), [fg], peek<LmsCourse[]>('lms:courses')?.data ?? null);
-  const gr = useAsync((f) => svc.lmsGrades(), [fg], peek<Record<number, LmsGrade>>('lms:grades')?.data ?? null);
   const subjectColor = useSubjectColor();
 
   const onRefresh = () => {
     dl.refresh();
     co.refresh();
-    gr.refresh();
   };
   const deadlines = (dl.data ?? []).slice(0, 10);
 
@@ -60,7 +61,7 @@ export default function Lms() {
                   <TileText on={soon ? 'rose' : subjectColor(d.course)} muted style={{ fontSize: 13, fontWeight: '600', marginTop: 1 }}>{d.course}</TileText>
                   {d.url && (
                     <View style={{ flexDirection: 'row', marginTop: 10 }}>
-                      <PillButton filled label="Open ↗" onPress={() => Linking.openURL(d.url!)} />
+                      <PillButton filled label="Open ↗" onPress={() => openInApp(d.url!)} />
                     </View>
                   )}
                 </Tile>
@@ -82,32 +83,19 @@ export default function Lms() {
         </Tile>
       ) : (
         <View style={{ gap: 12 }}>
-          {(co.data ?? []).map((c, i) => {
-            const g = gr.data?.[c.id]?.grade;
-            return (
-              <Animated.View key={c.id} entering={enter(i)}>
-                <Tile
-                  color={subjectColor(c.name)}
-                  label={c.name}
-                  onPress={() => router.push({ pathname: '/course/[id]', params: { id: String(c.id), name: c.name } })}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <View style={{ flex: 1 }}>
-                      <TileText on={subjectColor(c.name)} style={{ fontSize: 16, fontWeight: '800' }}>{c.name}</TileText>
-                      {c.progress != null && (
-                        <TileText on={subjectColor(c.name)} muted style={{ fontSize: 13, fontWeight: '700', marginTop: 2 }}>{Math.round(c.progress)}% complete</TileText>
-                      )}
-                    </View>
-                    {g ? (
-                      <View style={{ alignItems: 'flex-end' }}>
-                        <TileText on={subjectColor(c.name)} style={{ fontSize: 20, fontWeight: '900' }}>{g}</TileText>
-                        <TileText on={subjectColor(c.name)} muted style={{ fontSize: 11, fontWeight: '800' }}>grade</TileText>
-                      </View>
-                    ) : null}
-                  </View>
-                </Tile>
-              </Animated.View>
-            );
-          })}
+          {(co.data ?? []).map((c, i) => (
+            <Animated.View key={c.id} entering={enter(i)}>
+              <Tile
+                color={subjectColor(c.name)}
+                label={c.name}
+                onPress={() => router.push({ pathname: '/course/[id]', params: { id: String(c.id), name: c.name } })}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <TileText on={subjectColor(c.name)} style={{ flex: 1, fontSize: 16, fontWeight: '800' }}>{c.name}</TileText>
+                  <Ionicons name="chevron-forward" size={20} color={tileInk} />
+                </View>
+              </Tile>
+            </Animated.View>
+          ))}
         </View>
       )}
     </Page>

@@ -1,10 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
 import { Linking, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { peek } from '../../api/cache';
-import { budget, isoDate, svc, ttKey } from '../../api/services';
+import { isoDate, svc, ttKey } from '../../api/services';
 import type { AttendanceCourse, AttendanceSummary, ClassSlot } from '../../api/types';
 import { Page } from '../../components/Page';
 import { Press } from '../../components/Press';
@@ -14,7 +13,7 @@ import { useForeground } from '../../hooks/useForeground';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
 import { markKey, matchCourse, useMarks, withMarks } from '../../store/marks';
 import { useTheme } from '../../theme';
-import { enter, layout, pop } from '../../theme/motion';
+import { enter, pop } from '../../theme/motion';
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
@@ -22,21 +21,13 @@ export default function Today() {
   const t = useTheme();
   const now = new Date();
   const today = isoDate(now);
-  const tomorrowDate = new Date(now);
-  tomorrowDate.setDate(now.getDate() + 1);
-  const tomorrow = isoDate(tomorrowDate);
-
-  // This week + next, so "tomorrow" works on a Sunday too.
   const fg = useForeground(); // refetch every time the app is opened
-  const cachedTT = [...(peek<ClassSlot[]>(ttKey(0))?.data ?? []), ...(peek<ClassSlot[]>(ttKey(1))?.data ?? [])];
-  const tt = useAsync(async () => [...(await svc.timetable(0)), ...(await svc.timetable(1))], [fg], cachedTT.length ? cachedTT : null);
+  const tt = useAsync(() => svc.timetable(0), [fg], peek<ClassSlot[]>(ttKey(0))?.data ?? null);
   const att = useAsync((force) => svc.attendance(force), [fg], peek<AttendanceSummary>('attendance')?.data ?? null);
   const subjectColor = useSubjectColor();
-  const [showTomorrow, setShowTomorrow] = useState(false);
   const { marks, setMark } = useMarks();
 
   const todays = (tt.data ?? []).filter((c) => c.date === today).sort((a, b) => a.start.localeCompare(b.start));
-  const tomorrows = (tt.data ?? []).filter((c) => c.date === tomorrow).sort((a, b) => a.start.localeCompare(b.start));
   const nowHM = hm(now);
   const featured = todays.find((c) => c.start <= nowHM && nowHM < c.end) ?? todays.find((c) => c.start > nowHM) ?? null;
   const rest = todays.filter((c) => c !== featured);
@@ -50,9 +41,6 @@ export default function Today() {
     return m ? statusOf(m.present, m.total) : 'ok';
   };
 
-  // Subjects on today's list that can't take another absence.
-  const warn = [...new Map(todays.map((c) => [c.courseName, courseFor(c)])).values()]
-    .filter((m): m is AttendanceCourse => !!m && !(budget(m.present, m.total).safe && budget(m.present, m.total).n > 0));
 
   const refreshing = tt.refreshing || att.refreshing;
   const onRefresh = () => {
@@ -88,57 +76,6 @@ export default function Today() {
             </Animated.View>
           ))}
         </View>
-      )}
-
-      {warn.length > 0 && (
-        <Animated.View entering={enter(todays.length + 1)} layout={layout}>
-        <Tile style={{ marginTop: 12 }}>
-          <TileText muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>HEADS UP</TileText>
-          {warn.map((m) => {
-            const b = budget(m.present, m.total);
-            return (
-              <View key={m.courseCode} style={{ marginTop: 8, gap: 4 }}>
-                <StatusBadge status={statusOf(m.present, m.total)} />
-                <TileText style={{ fontSize: 15, fontWeight: '800' }}>
-                  {b.safe ? `Can't miss ${m.courseName}` : `${m.courseName}: attend the next ${b.n}`}
-                </TileText>
-              </View>
-            );
-          })}
-        </Tile>
-        </Animated.View>
-      )}
-
-      {!tt.loading && (
-        <Animated.View entering={enter(todays.length + 2)} layout={layout}>
-        <Tile
-          style={{ marginTop: 12 }}
-          onPress={tomorrows.length ? () => setShowTomorrow((v) => !v) : undefined}
-          label={showTomorrow ? "Hide tomorrow's classes" : "Show tomorrow's classes"}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <View style={{ flex: 1 }}>
-              <TileText muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>TOMORROW</TileText>
-              <TileText style={{ fontSize: 15, fontWeight: '800', marginTop: 3 }}>
-                {tomorrows.length ? `${tomorrows.length} class${tomorrows.length > 1 ? 'es' : ''} · first at ${tomorrows[0].start}` : 'No classes'}
-              </TileText>
-            </View>
-            {tomorrows.length > 0 && <Ionicons name={showTomorrow ? 'chevron-up' : 'chevron-down'} size={20} color={t.text} />}
-          </View>
-          {showTomorrow &&
-            tomorrows.map((c, i) => {
-              const col = subjectColor(c.courseName);
-              return (
-                <Animated.View key={c.id} entering={enter(i)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
-                  <TileText style={{ width: 44, fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{c.start}</TileText>
-                  <Tile color={col} style={{ flex: 1, paddingVertical: 9 }}>
-                    <TileText on={col} numberOfLines={1} style={{ fontSize: 14, fontWeight: '800' }}>{c.courseName}</TileText>
-                    <TileText on={col} muted numberOfLines={1} style={{ fontSize: 12, fontWeight: '600' }}>{[c.room, c.faculty].filter(Boolean).join(' · ')}</TileText>
-                  </Tile>
-                </Animated.View>
-              );
-            })}
-        </Tile>
-        </Animated.View>
       )}
     </Page>
   );

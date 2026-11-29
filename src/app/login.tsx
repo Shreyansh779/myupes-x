@@ -3,7 +3,6 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { forgotPassword } from '../api/client';
 import { Button } from '../components/Button';
 import { Press } from '../components/Press';
 import { Tile, TileText } from '../components/Tile';
@@ -30,12 +29,6 @@ export default function Login() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const onForgot = () => {
-    if (!userId) return Alert.alert('Enter your UPES email first');
-    forgotPassword(userId.trim());
-    Alert.alert('Password reset', `If ${userId} exists, a reset link has been sent to your UPES email.`);
   };
 
   return (
@@ -77,12 +70,7 @@ export default function Login() {
             }
           />
 
-          <View style={{ alignItems: 'flex-end', marginVertical: 16 }}>
-            <Press onPress={onForgot} hitSlop={10}>
-              <Text style={{ color: t.text, fontWeight: '700', fontSize: 13, textDecorationLine: 'underline' }}>Forgot password?</Text>
-            </Press>
-          </View>
-
+          <View style={{ height: 20 }} />
           <Button label="Sign in" icon="arrow-forward" onPress={onLogin} loading={loading} />
 
           <Text style={{ color: t.textFaint, fontSize: 11, textAlign: 'center', marginTop: 18 }}>
