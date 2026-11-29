@@ -198,6 +198,10 @@ export const svc = {
         },
       });
       const arr: any[] = Array.isArray(r) ? r : (r?.Items ?? []);
+      // shortcut: the gateway answers 200 [] when it rejects the token, so an empty week never
+      // replaces a saved non-empty one; a genuinely emptied week shows after the next good read.
+      const saved = peek<ClassSlot[]>(ttKey(weekOffset))?.data;
+      if (!arr.length && saved?.length) return saved;
       return arr.map((s, i) => {
         const mod = s.ModuleList?.[0] ?? {};
         const fp = s.FloorPlanDetails ?? {};

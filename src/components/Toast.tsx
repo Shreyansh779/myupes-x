@@ -14,11 +14,15 @@ export function StaleToast() {
   const insets = useSafeAreaInsets();
   const [at, setAt] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastShown = useRef(0);
   const y = useSharedValue(0);
 
   useEffect(
     () =>
       onStale((when) => {
+        // Once per 2 minutes at most: several reads failing together is one problem, not five.
+        if (Date.now() - lastShown.current < 120_000) return;
+        lastShown.current = Date.now();
         y.value = 0;
         setAt(when);
         AccessibilityInfo.announceForAccessibility("Couldn't refresh. Showing saved data.");
@@ -51,7 +55,7 @@ export function StaleToast() {
     : when.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   return (
-    <Animated.View entering={FadeInUp.springify().damping(18)} exiting={FadeOutUp.duration(140)} style={{ position: 'absolute', top: insets.top + 8, left: 16, right: 16, zIndex: 10 }}>
+    <Animated.View entering={FadeInUp.duration(220)} exiting={FadeOutUp.duration(140)} style={{ position: 'absolute', top: insets.top + 8, left: 16, right: 16, zIndex: 10 }}>
       <GestureDetector gesture={swipe}>
         <Animated.View style={style} accessibilityRole="alert" accessibilityHint="Swipe up to dismiss" accessibilityActions={[{ name: 'escape' }]} onAccessibilityAction={hide}>
           <Tile color="butter">

@@ -71,11 +71,27 @@ async function dataHeaders(): Promise<Record<string, string>> {
   return h;
 }
 
+/** Expiry (seconds since epoch) of a JWT access token, or null if unreadable. */
+export function jwtExp(token: string): number | null {
+  try {
+    const p = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(p + '='.repeat((4 - (p.length % 4)) % 4))).exp ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Call a gateway endpoint (BASE + apigateway/ + path), with one refresh retry on 401. */
 export async function api<T>(
   path: string,
   opts: { method?: string; body?: unknown; timeout?: number; retry?: boolean } = {},
 ): Promise<T> {
+  // The gateway never says 401 for a dead token (it answers 500, or 200 with an
+  // empty list), so log in again *before* the token expires instead of waiting.
+  if (opts.retry !== false) {
+    const exp = jwtExp((await sessionStore.get())?.token ?? '');
+    if (exp && exp * 1000 < Date.now() + 60_000) await tryRefresh();
+  }
   const t = withTimeout(opts.timeout ?? TIMEOUT);
   try {
     const res = await fetch(BASE_URL + GATEWAY + path, {
@@ -84,11 +100,14 @@ export async function api<T>(
       body: opts.body != null ? JSON.stringify(opts.body) : undefined,
       signal: t.signal,
     });
-    if (res.status === 401 && opts.retry !== false) {
+    // 500 is also how the gateway reports a rejected token, so it gets one re-login + retry.
+    if ((res.status === 401 || res.status === 500) && opts.retry !== false) {
       if (await tryRefresh()) return api<T>(path, { ...opts, retry: false });
-      // Token is dead and can't be refreshed -> back to the login screen.
-      await sessionStore.clear();
-      emitSessionExpired();
+      if (res.status === 401) {
+        // Token is dead and can't be refreshed -> back to the login screen.
+        await sessionStore.clear();
+        emitSessionExpired();
+      }
     }
     const text = await res.text();
     if (!res.ok) {

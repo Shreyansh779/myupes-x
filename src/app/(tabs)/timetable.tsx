@@ -32,11 +32,17 @@ export default function Timetable() {
   const today = isoDate(now);
   const [day, setDay] = useState(today);
   const selected = dates.find((d) => isoDate(d) === day) ?? dates[0];
-  // A new week starts on its Monday; this week starts on today.
+  // Back lands on the previous week's Sunday, forward on the next week's Monday.
   const goWeek = (w: number) => {
     setDir(w >= week ? 1 : -1);
     setWeek(w);
-    setDay(w === 0 ? today : isoDate(monday(w)));
+    const m = monday(w);
+    setDay(isoDate(w < week ? new Date(m.getFullYear(), m.getMonth(), m.getDate() + 6) : m));
+  };
+  const goToday = () => {
+    setDir(week > 0 ? -1 : 1);
+    setWeek(0);
+    setDay(today);
   };
   const onToday = week === 0 && day === today;
   const sel = isoDate(selected);
@@ -53,7 +59,7 @@ export default function Timetable() {
       right={
         <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
           {!onToday && (
-            <Press onPress={() => goWeek(0)} accessibilityLabel="Go to today" hitSlop={8}>
+            <Press onPress={goToday} accessibilityLabel="Go to today" hitSlop={8}>
               <View style={{ borderWidth: 2, borderColor: t.tint, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 5, marginRight: 4 }}>
                 <Text style={{ color: t.text, fontSize: 13, fontWeight: '800' }}>Today</Text>
               </View>
