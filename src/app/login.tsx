@@ -37,20 +37,20 @@ export default function Login() {
   }));
 
   const onLogin = async () => {
-    if (!userId || !password) return Alert.alert('Missing details', 'Enter your Student ID and password.');
+    if (!userId || !password) return Alert.alert('Missing details', 'Enter your UPES email and password.');
     setLoading(true);
     try {
       await signIn(userId, password);
       router.replace('/(tabs)');
     } catch (e: any) {
-      Alert.alert('Could not sign in', e?.message ?? 'Please check your Student ID and password.');
+      Alert.alert('Could not sign in', e?.message ?? 'Please check your UPES email and password.');
     } finally {
       setLoading(false);
     }
   };
 
   const onForgot = () => {
-    if (!userId) return Alert.alert('Enter your Student ID first');
+    if (!userId) return Alert.alert('Enter your UPES email first');
     forgotPassword(userId.trim());
     Alert.alert('Password reset', `If ${userId} exists, a reset link has been sent to your UPES email.`);
   };
@@ -82,7 +82,7 @@ export default function Login() {
 
               <Field
                 icon="person-outline"
-                placeholder="UPES email or ID"
+                placeholder="UPES email"
                 value={userId}
                 onChangeText={setUserId}
                 autoCapitalize="none"

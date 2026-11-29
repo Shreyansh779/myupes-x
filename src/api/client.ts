@@ -137,13 +137,12 @@ function deepFindStr(obj: any, re: RegExp, depth = 0): string | null {
 
 /** Native login, exactly like the original app. Throws ApiError on bad creds. */
 export async function login(userId: string, password: string): Promise<void> {
-  // Byte-for-byte what the original app sends (postUsingUrlEncoded in the
-  // decompiled bundle): JSON string body with a form-urlencoded content type.
+  // JSON content type: the server answers form-urlencoded with HTTP 415.
   const res = await raw(EP.token, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
-      'Content-Type': 'application/x-www-form-urlencoded',
+      'Content-Type': 'application/json',
       'Cache-Control': 'no-cache, no-store, must-revalidate',
       Pragma: 'no-cache',
       Expires: '0',
@@ -159,7 +158,7 @@ export async function login(userId: string, password: string): Promise<void> {
   const refresh = id?.RefreshToken ?? deepFindStr(data, /^refresh[_]?token$/i);
   const uid = data?.Item?.UserInfo?.UserId;
   if (!res.ok || !token) {
-    throw new ApiError(res.status, data?.Message ?? data?.message ?? 'Please check your email / ID and password.');
+    throw new ApiError(res.status, data?.Message ?? data?.message ?? `Sign-in failed (HTTP ${res.status})`);
   }
   await sessionStore.set({ token, refresh: refresh ?? null, studentId: '', userId: uid != null ? String(uid) : null });
   await bootstrap();
