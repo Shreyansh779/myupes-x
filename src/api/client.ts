@@ -86,12 +86,13 @@ export async function api<T>(
   path: string,
   opts: { method?: string; body?: unknown; timeout?: number; retry?: boolean } = {},
 ): Promise<T> {
-  // The gateway never says 401 for a dead token (it answers 500, or 200 with an
-  // empty list), so log in again *before* the token expires instead of waiting.
+  // The gateway never says 401 for a dead token (it answers 500, 400 "request is not
+  // valid", or 200 with an empty list), so log in again *before* the token expires.
   if (opts.retry !== false) {
     const exp = jwtExp((await sessionStore.get())?.token ?? '');
     if (exp && exp * 1000 < Date.now() + 60_000) await tryRefresh();
   }
+  const sentWith = (await sessionStore.get())?.token;
   const t = withTimeout(opts.timeout ?? TIMEOUT);
   try {
     const res = await fetch(BASE_URL + GATEWAY + path, {
@@ -100,8 +101,13 @@ export async function api<T>(
       body: opts.body != null ? JSON.stringify(opts.body) : undefined,
       signal: t.signal,
     });
-    // 500 is also how the gateway reports a rejected token, so it gets one re-login + retry.
-    if ((res.status === 401 || res.status === 500) && opts.retry !== false) {
+    const text = await res.text();
+    const authFailed = res.status === 401 || res.status === 500 || (res.status === 400 && /not valid/i.test(text));
+    if (authFailed && opts.retry !== false) {
+      // Another request already logged in again (a new login cancels the old token):
+      // just retry with the new token instead of logging in yet again.
+      const now = (await sessionStore.get())?.token;
+      if (now && now !== sentWith) return api<T>(path, { ...opts, retry: false });
       if (await tryRefresh()) return api<T>(path, { ...opts, retry: false });
       if (res.status === 401) {
         // Token is dead and can't be refreshed -> back to the login screen.
@@ -109,7 +115,6 @@ export async function api<T>(
         emitSessionExpired();
       }
     }
-    const text = await res.text();
     if (!res.ok) {
       let msg = '';
       try {
@@ -180,9 +185,17 @@ export async function login(userId: string, password: string): Promise<void> {
   if (!res.ok || !token) {
     throw new ApiError(res.status, data?.Message ?? data?.message ?? `Sign-in failed (HTTP ${res.status})`);
   }
-  await sessionStore.set({ token, refresh: refresh ?? null, studentId: '', userId: uid != null ? String(uid) : null });
+  // A silent re-login is the same student: keep the IDs so requests in flight still match.
+  const prev = await sessionStore.get();
+  const same = prev?.token && prev.userId != null && uid != null && prev.userId === String(uid);
+  await sessionStore.set({
+    token,
+    refresh: refresh ?? null,
+    studentId: same ? prev.studentId : '',
+    userId: uid != null ? String(uid) : (prev?.userId ?? null),
+  });
   await SecureStore.setItemAsync(CREDS, JSON.stringify({ userId, password }));
-  await bootstrap();
+  if (!(await sessionStore.get())?.studentId) await bootstrap();
 }
 
 /** Fetch the student's GUID + numeric UserId and store them. Returns the GUID. */

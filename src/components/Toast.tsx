@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeInUp, FadeOutUp, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { FadeInUp, FadeOutUp, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { onStale } from '../api/diag';
 import { tileInk } from '../theme';
@@ -42,7 +42,7 @@ export function StaleToast() {
       if (e.translationY < -40 || e.velocityY < -500) {
         y.value = withTiming(-200, { duration: 160 }, () => runOnJS(hide)());
       } else {
-        y.value = withSpring(0, { damping: 18, stiffness: 260 });
+        y.value = withTiming(0, { duration: 160 });
       }
     });
   const style = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }], opacity: 1 + Math.min(0, y.value) / 160 }));
