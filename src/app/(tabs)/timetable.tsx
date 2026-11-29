@@ -28,8 +28,13 @@ export default function Timetable() {
   const now = new Date();
   const today = isoDate(now);
   const [day, setDay] = useState(today);
-  // Paging weeks keeps the same weekday selected.
-  const selected = dates.find((d) => isoDate(d) === day) ?? dates[(new Date(`${day}T00:00:00`).getDay() + 6) % 7];
+  const selected = dates.find((d) => isoDate(d) === day) ?? dates[0];
+  // A new week starts on its Monday; this week starts on today.
+  const goWeek = (w: number) => {
+    setWeek(w);
+    setDay(w === 0 ? today : isoDate(monday(w)));
+  };
+  const onToday = week === 0 && day === today;
   const sel = isoDate(selected);
   const slots = (data ?? []).filter((c) => c.date === sel).sort((a, b) => a.start.localeCompare(b.start));
   const fmt = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
@@ -42,11 +47,18 @@ export default function Timetable() {
       refreshing={refreshing}
       onRefresh={refresh}
       right={
-        <View style={{ flexDirection: 'row', gap: 4 }}>
-          <Press onPress={() => setWeek(week - 1)} accessibilityLabel="Previous week" hitSlop={8} style={{ padding: 6 }}>
+        <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+          {!onToday && (
+            <Press onPress={() => goWeek(0)} accessibilityLabel="Go to today" hitSlop={8}>
+              <View style={{ borderWidth: 2, borderColor: t.tint, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 5, marginRight: 4 }}>
+                <Text style={{ color: t.text, fontSize: 13, fontWeight: '800' }}>Today</Text>
+              </View>
+            </Press>
+          )}
+          <Press onPress={() => goWeek(week - 1)} accessibilityLabel="Previous week" hitSlop={8} style={{ padding: 6 }}>
             <Ionicons name="chevron-back" size={24} color={t.text} />
           </Press>
-          <Press onPress={() => setWeek(week + 1)} accessibilityLabel="Next week" hitSlop={8} style={{ padding: 6 }}>
+          <Press onPress={() => goWeek(week + 1)} accessibilityLabel="Next week" hitSlop={8} style={{ padding: 6 }}>
             <Ionicons name="chevron-forward" size={24} color={t.text} />
           </Press>
         </View>
