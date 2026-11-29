@@ -3,10 +3,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ScrollView, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { peek } from '../../api/cache';
-import { courseContents, courseGrades, openFile, visibleSections } from '../../api/lms';
-import { svc, ttKey } from '../../api/services';
-import type { ClassSlot, LmsModule, LmsSection } from '../../api/types';
+import { courseContents, courseGrades, openFile } from '../../api/lms';
+import type { LmsModule, LmsSection } from '../../api/types';
 import { Press } from '../../components/Press';
 import { Tile, TileText } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
@@ -32,19 +30,7 @@ export default function Course() {
   const content = useAsync(() => courseContents(courseId), [id]);
   const grades = useAsync(() => courseGrades(courseId), [id]);
 
-  // Teachers who take THIS subject, from the timetable (it lists the faculty per class).
-  const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const tt = useAsync(() => svc.timetable(0), []); // this subject's teachers come from here
-  const slots = [...(tt.data ?? []), ...[-1, 1].flatMap((w) => peek<ClassSlot[]>(ttKey(w))?.data ?? [])];
-  const myTeachers = [
-    ...new Set(
-      slots
-        .filter((c) => norm(c.courseName) === norm(name) || norm(c.courseName).includes(norm(name)) || norm(name).includes(norm(c.courseName)))
-        .map((c) => c.faculty)
-        .filter((f): f is string => !!f),
-    ),
-  ];
-  const sections = visibleSections(content.data ?? [], myTeachers).filter((s) => s.modules.length);
+  const sections = (content.data ?? []).filter((s) => s.modules.length);
 
   const openModule = (m: LmsModule) => {
     // A single file opens straight in the viewer; anything else opens the native detail.

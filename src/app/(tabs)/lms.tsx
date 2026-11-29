@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { peek } from '../../api/cache';
@@ -12,6 +13,7 @@ import { useAsync } from '../../hooks/useAsync';
 import { useForeground } from '../../hooks/useForeground';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
 import { enter } from '../../theme/motion';
+import { useHiddenDeadlines } from '../../store/hiddenDeadlines';
 import { useTheme } from '../../theme';
 
 const dueLabel = (ms: number) => {
@@ -32,12 +34,14 @@ export default function Lms() {
   const dl = useAsync((f) => svc.lmsDeadlines(), [fg], peek<LmsDeadline[]>('lms:deadlines')?.data ?? null);
   const co = useAsync((f) => svc.lmsCourses(), [fg], peek<LmsCourse[]>('lms:courses')?.data ?? null);
   const subjectColor = useSubjectColor();
+  const { hidden, hide } = useHiddenDeadlines();
+  const [armed, setArmed] = useState<number | null>(null);
 
   const onRefresh = () => {
     dl.refresh();
     co.refresh();
   };
-  const deadlines = (dl.data ?? []).slice(0, 10);
+  const deadlines = (dl.data ?? []).filter((d) => !hidden.has(d.id)).slice(0, 10);
 
   return (
     <Page eyebrow="Moodle coursework" title="LMS" refreshing={dl.refreshing || co.refreshing} onRefresh={onRefresh}>
@@ -52,17 +56,18 @@ export default function Lms() {
             const soon = d.due - Date.now() < 2 * 86400000;
             return (
               <Animated.View key={d.id} entering={enter(i)}>
-                <Tile color={soon ? 'rose' : subjectColor(d.course)}>
+                <Tile color={soon ? 'rose' : subjectColor(d.course)} onLongPress={() => setArmed(armed === d.id ? null : d.id)} label={`${d.title}. Long press to hide.`}>
                   <TileText on={soon ? 'rose' : subjectColor(d.course)} muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>
                     {d.kind.toUpperCase()} · {dueLabel(d.due)}
                   </TileText>
                   <TileText on={soon ? 'rose' : subjectColor(d.course)} style={{ fontSize: 16, fontWeight: '800', marginTop: 3 }}>{d.title}</TileText>
                   <TileText on={soon ? 'rose' : subjectColor(d.course)} muted style={{ fontSize: 13, fontWeight: '600', marginTop: 1 }}>{d.course}</TileText>
-                  {d.cmid > 0 && d.courseId > 0 && (
-                    <View style={{ flexDirection: 'row', marginTop: 10 }}>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                    {d.cmid > 0 && d.courseId > 0 && (
                       <PillButton filled label="View ↗" onPress={() => router.push({ pathname: '/item/[cmid]', params: { cmid: String(d.cmid), courseId: String(d.courseId), title: d.title } })} />
-                    </View>
-                  )}
+                    )}
+                    {armed === d.id && <PillButton label="Hide from deadlines" onPress={() => { hide(d.id); setArmed(null); }} />}
+                  </View>
                 </Tile>
               </Animated.View>
             );

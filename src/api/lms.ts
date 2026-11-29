@@ -93,12 +93,28 @@ async function userId(): Promise<number> {
 
 /** Current-term enrolled courses. */
 export async function courses(): Promise<LmsCourse[]> {
-  const uid = await userId();
-  const list = await call<any[]>('core_enrol_get_users_courses', { userid: uid });
-  const now = Date.now();
-  // Current = visible, not hidden, not ended.
-  const live = (list ?? []).filter((c) => c.visible !== 0 && !c.hidden && (!c.enddate || c.enddate * 1000 > now));
-  // Course names carry a "_SemN" tag; keep only the highest sem (plus untagged current courses).
+  // Moodle's own "in progress" classification = this term's courses, so past-term
+  // ones (e.g. Leading Conversations) drop out. Fall back to all enrolments.
+  let list: any[] = [];
+  try {
+    const r = await call<{ courses: any[] }>('core_course_get_enrolled_courses_by_timeline_classification', {
+      classification: 'inprogress',
+      limit: 0,
+      offset: 0,
+      sort: 'fullname',
+    });
+    list = r?.courses ?? [];
+  } catch {
+    /* fall back below */
+  }
+  if (!list.length) {
+    const uid = await userId();
+    const all = (await call<any[]>('core_enrol_get_users_courses', { userid: uid })) ?? [];
+    const now = Date.now();
+    list = all.filter((c) => c.visible !== 0 && !c.hidden && (!c.enddate || c.enddate * 1000 > now));
+  }
+  const live = list.filter((c) => c.visible !== 0 && !c.hidden);
+  // If names carry a "_SemN" tag, keep only the highest sem (drops stray older-term courses).
   const semOf = (c: any) => Number(String(c.fullname ?? c.shortname ?? '').match(/Sem\s*(\d+)/i)?.[1] ?? 0);
   const maxSem = Math.max(0, ...live.map(semOf));
   const current = maxSem ? live.filter((c) => { const n = semOf(c); return n === maxSem || n === 0; }) : live;
@@ -160,16 +176,16 @@ function rawContents(courseId: number): Promise<any[]> {
   return p;
 }
 
-/** Sections + activities of one course. */
+/** Sections + activities of one course. Delegated subsections are shown as their
+ *  own sections (Unit-4 etc.); the 'subsection' pointer rows are dropped so the
+ *  real content appears directly instead of a dead "nothing to show" row. */
 export async function courseContents(courseId: number): Promise<LmsSection[]> {
   const sections = await rawContents(courseId);
   return sections
-    // Delegated sections (any that carry a component) are reached through their subsection row — don't list them twice.
-    .filter((s) => !s.component)
     .map((s) => ({
       id: s.id,
       name: cleanName(s.name || 'Section'),
-      modules: (s.modules ?? []).filter((m: any) => m.modname !== 'label').map(mapModule),
+      modules: (s.modules ?? []).filter((m: any) => m.modname !== 'label' && m.modname !== 'subsection').map(mapModule),
     }))
     .filter((s) => s.modules.length);
 }

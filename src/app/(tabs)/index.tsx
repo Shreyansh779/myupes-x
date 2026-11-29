@@ -10,6 +10,7 @@ import { Press } from '../../components/Press';
 import { PillButton, StatusBadge, statusOf, Tile, TileText, type Status, type TileColor } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
 import { useForeground } from '../../hooks/useForeground';
+import { useHiddenDeadlines } from '../../store/hiddenDeadlines';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
 import { markKey, matchCourse, useMarks, withMarks } from '../../store/marks';
 import { useTheme } from '../../theme';
@@ -25,6 +26,7 @@ export default function Today() {
   const tt = useAsync(() => svc.timetable(0), [fg], peek<ClassSlot[]>(ttKey(0))?.data ?? null);
   const att = useAsync((force) => svc.attendance(force), [fg], peek<AttendanceSummary>('attendance')?.data ?? null);
   const dl = useAsync(() => svc.lmsDeadlines(), [fg], peek<LmsDeadline[]>('lms:deadlines')?.data ?? null);
+  const { hidden } = useHiddenDeadlines();
   const subjectColor = useSubjectColor();
   const { marks, setMark } = useMarks();
 
@@ -79,7 +81,7 @@ export default function Today() {
         </View>
       )}
 
-      {(dl.data?.length ?? 0) > 0 && <Deadlines items={dl.data!.slice(0, 3)} />}
+      {(() => { const vis = (dl.data ?? []).filter((d) => !hidden.has(d.id)); return vis.length > 0 ? <Deadlines items={vis.slice(0, 3)} /> : null; })()}
     </Page>
   );
 }

@@ -27,17 +27,20 @@ export function StatusBadge({ status }: { status: Status }) {
 export function Tile({
   color = 'paper',
   onPress,
+  onLongPress,
   style,
   children,
   label,
 }: {
   color?: TileColor;
   onPress?: () => void;
+  onLongPress?: () => void;
   style?: ViewStyle;
   children: React.ReactNode;
   label?: string;
 }) {
   const t = useTheme();
+  const pressable = onPress || onLongPress;
   const body = (
     <View
       style={[
@@ -49,13 +52,13 @@ export function Tile({
           padding: 13,
         },
         t.hardShadow && { shadowColor: t.edge, shadowOffset: { width: 3, height: 3 }, shadowOpacity: 1, shadowRadius: 0 },
-        !onPress && style,
+        !pressable && style,
       ]}>
       {children}
     </View>
   );
-  return onPress ? (
-    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={style}>
+  return pressable ? (
+    <Press onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityLabel={label} style={style}>
       {body}
     </Press>
   ) : (
