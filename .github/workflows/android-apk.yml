@@ -1,0 +1,67 @@
+name: Build Android APK
+
+# Builds an installable release .apk on a Linux runner. No Play account needed.
+# Signed with the Expo template's debug keystore, so it sideloads fine but
+# can't go on the Play Store. shortcut: debug keystore; add a real upload key
+# (or use `eas build -p android`) before publishing to Play.
+#
+# Run it: Actions tab -> "Build Android APK" -> Run workflow.
+# Download the .apk from the run's "Artifacts", open it on the phone, allow
+# "Install unknown apps" when asked.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - name: Setup Gradle (caches deps + build cache)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install JS dependencies
+        run: npm ci || npm install
+
+      - name: Build stamp
+        run: echo "EXPO_PUBLIC_BUILD_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Expo prebuild
+        run: CI=1 npx expo prebuild --platform android --no-install
+
+      - name: Assemble release APK
+        working-directory: android
+        # arm64 only: every phone from the last ~8 years; halves build time and size.
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/Today.apk
+          ls -lh dist/Today.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Today-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
