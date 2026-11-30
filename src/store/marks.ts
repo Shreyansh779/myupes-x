@@ -46,7 +46,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 export function matchCourse(courses: AttendanceCourse[], name: string): AttendanceCourse | null {
   const n = norm(name);
   if (!n) return null;
-  return courses.find((c) => norm(c.courseName) === n) ?? courses.find((c) => norm(c.courseName).startsWith(n) || n.startsWith(norm(c.courseName))) ?? null;
+  return courses.find((c) => norm(c.courseName) === n) ?? null;
 }
 
 /** A course with today's hand marks folded in (only for days the register doesn't have yet). */

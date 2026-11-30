@@ -1,6 +1,8 @@
 import { api, bootstrap, sessionStore } from './client';
 import { peek, put } from './cache';
+import { pct } from './attendanceMath';
 import { cleanName } from './text';
+export { budget, pct } from './attendanceMath';
 import * as lms from './lms';
 import { clearFailure, notifyStale, reportFailure } from './diag';
 import { EP } from './endpoints';
@@ -64,20 +66,13 @@ export function monday(offset = 0) {
 /** Cache key of a timetable week; screens use it to paint cached data first. */
 export const ttKey = (offset: number) => `tt:${isoDate(monday(offset))}`;
 
-/** Percent rounded DOWN, so 74.9 never shows as 75. */
-export const pct = (present: number, total: number) => (total ? Math.floor((present * 100) / total) : 0);
-
 let attCache: Promise<AttendanceSummary> | null = null;
 /** Forget cached reads (sign-in / sign-out). */
 export const clearCache = () => {
   attCache = null;
+  lms.clearLmsCaches();
 };
 
-/** Classes you can miss (safe) or must attend in a row (short) to stay at 75%. */
-export function budget(present: number, total: number) {
-  const spare = Math.floor((present * 100 - 75 * total) / 75);
-  return spare >= 0 ? { safe: true, n: spare } : { safe: false, n: Math.ceil((75 * total - present * 100) / 25) };
-}
 
 function to24h(s: any): string {
   const m = String(s ?? '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);

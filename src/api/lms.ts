@@ -21,6 +21,7 @@ class LmsError extends Error {}
 
 let tokenCache: string | null = null;
 let userIdCache: number | null = null;
+let minting: Promise<string> | null = null; // one in-flight login shared by all callers
 
 async function email(): Promise<string> {
   const e = (await sessionStore.get())?.email;
@@ -28,20 +29,29 @@ async function email(): Promise<string> {
   return e;
 }
 
-/** Moodle wstoken for this student, cached (tokens are long-lived). */
+/** Moodle wstoken for this student, cached (tokens are long-lived). A cold open
+ *  asks several endpoints at once; they all share ONE login instead of racing
+ *  N logins at login/token.php (which some Moodle sites rate-limit). */
 async function token(force = false): Promise<string> {
   if (!force) {
     if (tokenCache) return tokenCache;
     const saved = await AsyncStorage.getItem(TOKEN_KEY).catch(() => null);
     if (saved) return (tokenCache = saved);
   }
-  const u = encodeURIComponent(await email());
-  const res = await fetch(`${SITE}/login/token.php?username=${u}&password=${encodeURIComponent(MOODLE_PASSWORD)}&service=${SERVICE}`);
-  const j = await res.json().catch(() => ({}));
-  if (!j?.token) throw new LmsError(j?.error || 'LMS login failed');
-  tokenCache = j.token;
-  AsyncStorage.setItem(TOKEN_KEY, j.token).catch(() => {});
-  return j.token;
+  minting ??= (async () => {
+    try {
+      const u = encodeURIComponent(await email());
+      const res = await fetch(`${SITE}/login/token.php?username=${u}&password=${encodeURIComponent(MOODLE_PASSWORD)}&service=${SERVICE}`);
+      const j = await res.json().catch(() => ({}));
+      if (!j?.token) throw new LmsError(j?.error || 'LMS login failed');
+      tokenCache = j.token;
+      AsyncStorage.setItem(TOKEN_KEY, j.token).catch(() => {});
+      return j.token as string;
+    } finally {
+      minting = null;
+    }
+  })();
+  return minting;
 }
 
 /** Flatten Moodle's PHP-style params: { courseids: [5,6] } -> courseids[0]=5&courseids[1]=6. */
@@ -240,7 +250,18 @@ export async function openFile(url: string, name: string): Promise<void> {
   }
   const dest = new File(dir, localFileName(url, name));
   try {
-    if (!dest.exists) await File.downloadFileAsync(tokenFileUrl(url, wstoken), dest, { idempotent: true });
+    // Re-download if missing or older than a day, so a file the teacher replaced isn't stale.
+    const fresh = dest.exists && Date.now() - (dest.modificationTime ?? 0) < 86_400_000;
+    if (!fresh) {
+      if (dest.exists) {
+        try {
+          dest.delete(); // drop the stale copy before pulling the new one
+        } catch {
+          /* ignore */
+        }
+      }
+      await File.downloadFileAsync(tokenFileUrl(url, wstoken), dest, { idempotent: true });
+    }
     await File.preview(dest, { title: name });
   } catch (e) {
     // Last resort: hand the authenticated URL to the system so the file still opens.
@@ -250,11 +271,17 @@ export async function openFile(url: string, name: string): Promise<void> {
   }
 }
 
+/** Forget fetched course data so the next read is fresh (app reopened / pull to refresh). */
+export function clearLmsCaches() {
+  rawCache.clear();
+  stateCache.clear();
+}
+
 /** Drop the cached + stored token and course contents (sign-out). */
 export async function clearLms() {
   tokenCache = null;
   userIdCache = null;
-  rawCache.clear();
-  stateCache.clear();
+  minting = null;
+  clearLmsCaches();
   await AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
 }

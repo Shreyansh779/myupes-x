@@ -9,6 +9,7 @@ import type { LmsModule, LmsSection } from '../../api/types';
 import { Press } from '../../components/Press';
 import { Tile, TileText } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
+import { useForeground } from '../../hooks/useForeground';
 import { enter, layout } from '../../theme/motion';
 import { tileInk, useTheme } from '../../theme';
 
@@ -26,8 +27,9 @@ export default function Course() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { id, name } = useLocalSearchParams<{ id: string; name: string }>();
-  const content = useAsync(() => courseContents(Number(id)), [id]);
-  const grades = useAsync(() => courseGrades(Number(id)), [id]);
+  const fg = useForeground();
+  const content = useAsync(() => courseContents(Number(id)), [id, fg]);
+  const grades = useAsync(() => courseGrades(Number(id)), [id, fg]);
   const [busy, setBusy] = useState<number | null>(null); // module id currently downloading
   const sections = content.data ?? [];
 
