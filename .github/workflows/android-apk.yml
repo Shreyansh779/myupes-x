@@ -29,6 +29,26 @@ jobs:
           node-version: 20
           cache: npm
 
+      # ---------- FAST PATH: JS-only change ----------
+      # Reuse the last APK and swap in a fresh Hermes JS bundle, then re-align and
+      # re-sign with the same keystore. No Gradle at all. Two guards decide it:
+      #  1. Native fingerprint: hash of EVERY tracked file except TS source and
+      #     docs (deps, app.json, config plugins, images anywhere, workflow...).
+      #     Runs before node_modules exists so it hashes only the repo.
+      #  2. Asset manifest: the images/fonts the JS bundle references must be
+      #     byte-identical to the ones baked into the cached APK.
+      # Either guard failing -> full Gradle build in this same run.
+      - name: Restore compiled APK (same native fingerprint)
+        id: apkcache
+        uses: actions/cache/restore@v4
+        with:
+          path: prebuilt-apk
+          # Unique key per full build (run id) so a newer APK can always be saved
+          # for the same fingerprint; restore-keys picks the newest.
+          key: ${{ runner.os }}-apk-v2-${{ hashFiles('**', '!.git/**', '!src/**/*.ts', '!src/**/*.tsx', '!**/*.md', '!LICENSE', '!scripts/**', '!.claude/**', '!.vscode/**', '!.github/workflows/ios-*.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-apk-v2-${{ hashFiles('**', '!.git/**', '!src/**/*.ts', '!src/**/*.tsx', '!**/*.md', '!LICENSE', '!scripts/**', '!.claude/**', '!.vscode/**', '!.github/workflows/ios-*.yml') }}-
+
       - name: Cache node_modules
         uses: actions/cache@v4
         with:
@@ -41,24 +61,25 @@ jobs:
       - name: Build stamp
         run: echo "EXPO_PUBLIC_BUILD_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
-      # ---------- FAST PATH: JS-only change ----------
-      # The compiled APK only depends on native inputs (deps, app.json, assets).
-      # If those are unchanged, reuse the last APK, swap in a fresh Hermes JS
-      # bundle, then re-align and re-sign with the same keystore. No Gradle at all.
-      - name: Restore compiled APK (exact native match only)
-        id: apkcache
-        uses: actions/cache/restore@v4
-        with:
-          path: prebuilt-apk
-          key: ${{ runner.os }}-apk-v1-${{ hashFiles('package-lock.json', 'app.json', 'assets/**') }}
-
-      - name: JS-only rebuild (swap bundle into cached APK)
-        if: steps.apkcache.outputs.cache-hit == 'true'
+      - name: Bundle JS + asset manifest
         run: |
           set -eo pipefail
           npx expo export:embed --platform android --dev false --reset-cache \
             --entry-file node_modules/expo-router/entry.js \
-            --bundle-output /tmp/index.android.bundle --assets-dest /tmp/unused-res
+            --bundle-output /tmp/index.android.bundle --assets-dest /tmp/res
+          mkdir -p /tmp/res
+          (cd /tmp/res && find . -type f -exec sha1sum {} + | sort -k2) > /tmp/assets.txt
+          echo "$(wc -l < /tmp/assets.txt) bundled asset files"
+
+      - name: JS-only rebuild (swap bundle into cached APK)
+        id: quick
+        if: steps.apkcache.outputs.cache-matched-key != ''
+        run: |
+          set -eo pipefail
+          if ! diff -u prebuilt-apk/assets.txt /tmp/assets.txt; then
+            echo "::notice::Bundled assets changed since the cached APK; doing a full build."
+            exit 0
+          fi
           HERMESC=node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
           chmod +x "$HERMESC"
           mkdir -p /tmp/apk/assets
@@ -74,43 +95,44 @@ jobs:
             --out dist/Today.apk /tmp/aligned.apk
           "$BT/apksigner" verify dist/Today.apk
           ls -lh dist/Today.apk
+          echo "ok=true" >> "$GITHUB_OUTPUT"
 
-      # ---------- FULL BUILD: native inputs changed ----------
+      # ---------- FULL BUILD: native inputs or assets changed ----------
       - name: Setup Java
-        if: steps.apkcache.outputs.cache-hit != 'true'
+        if: steps.quick.outputs.ok != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: zulu
           java-version: 17
 
       - name: Setup Gradle (caches deps + build cache)
-        if: steps.apkcache.outputs.cache-hit != 'true'
+        if: steps.quick.outputs.ok != 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           # Default is read-only off the default branch; let feature branches save too.
           cache-read-only: false
 
       - name: Expo prebuild
-        if: steps.apkcache.outputs.cache-hit != 'true'
+        if: steps.quick.outputs.ok != 'true'
         run: CI=1 npx expo prebuild --platform android --no-install
 
       - name: Assemble release APK
-        if: steps.apkcache.outputs.cache-hit != 'true'
+        if: steps.quick.outputs.ok != 'true'
         working-directory: android
         # arm64 only: every phone from the last ~8 years; halves build time and size.
         run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --build-cache
 
       - name: Collect APK and save it for future JS-only builds
-        if: steps.apkcache.outputs.cache-hit != 'true'
+        if: steps.quick.outputs.ok != 'true'
         run: |
           mkdir -p dist prebuilt-apk
           cp android/app/build/outputs/apk/release/app-release.apk dist/Today.apk
           cp android/app/build/outputs/apk/release/app-release.apk prebuilt-apk/
-          cp android/app/debug.keystore prebuilt-apk/
+          cp android/app/debug.keystore /tmp/assets.txt prebuilt-apk/
           ls -lh dist/Today.apk
 
       - name: Cache compiled APK
-        if: steps.apkcache.outputs.cache-hit != 'true'
+        if: steps.quick.outputs.ok != 'true'
         uses: actions/cache/save@v4
         with:
           path: prebuilt-apk
