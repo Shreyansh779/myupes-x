@@ -5,7 +5,7 @@ name: Build Android APK
 # can't go on the Play Store. shortcut: debug keystore; add a real upload key
 # (or use `eas build -p android`) before publishing to Play.
 #
-# Run it: Actions tab -> "Build Android APK" -> Run workflow.
+# Run it: Actions tab -> "Build Android APK" -> Run workflow (pick the branch).
 # Download the .apk from the run's "Artifacts", open it on the phone, allow
 # "Install unknown apps" when asked.
 
@@ -29,14 +29,11 @@ jobs:
           node-version: 20
           cache: npm
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - name: Cache node_modules
+        uses: actions/cache@v4
         with:
-          distribution: zulu
-          java-version: 17
-
-      - name: Setup Gradle (caches deps + build cache)
-        uses: gradle/actions/setup-gradle@v4
+          path: node_modules
+          key: ${{ runner.os }}-node-modules-${{ hashFiles('package-lock.json') }}
 
       - name: Install JS dependencies
         run: npm ci || npm install
@@ -44,19 +41,80 @@ jobs:
       - name: Build stamp
         run: echo "EXPO_PUBLIC_BUILD_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
+      # ---------- FAST PATH: JS-only change ----------
+      # The compiled APK only depends on native inputs (deps, app.json, assets).
+      # If those are unchanged, reuse the last APK, swap in a fresh Hermes JS
+      # bundle, then re-align and re-sign with the same keystore. No Gradle at all.
+      - name: Restore compiled APK (exact native match only)
+        id: apkcache
+        uses: actions/cache/restore@v4
+        with:
+          path: prebuilt-apk
+          key: ${{ runner.os }}-apk-v1-${{ hashFiles('package-lock.json', 'app.json', 'assets/**') }}
+
+      - name: JS-only rebuild (swap bundle into cached APK)
+        if: steps.apkcache.outputs.cache-hit == 'true'
+        run: |
+          set -eo pipefail
+          npx expo export:embed --platform android --dev false --reset-cache \
+            --entry-file node_modules/expo-router/entry.js \
+            --bundle-output /tmp/index.android.bundle --assets-dest /tmp/unused-res
+          HERMESC=node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
+          chmod +x "$HERMESC"
+          mkdir -p /tmp/apk/assets
+          "$HERMESC" -emit-binary -O -max-diagnostic-width=80 \
+            -out /tmp/apk/assets/index.android.bundle /tmp/index.android.bundle
+          cp prebuilt-apk/app-release.apk /tmp/work.apk
+          (cd /tmp/apk && zip -q -0 /tmp/work.apk assets/index.android.bundle)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -p -f 4 /tmp/work.apk /tmp/aligned.apk
+          mkdir -p dist
+          "$BT/apksigner" sign --ks prebuilt-apk/debug.keystore \
+            --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android \
+            --out dist/Today.apk /tmp/aligned.apk
+          "$BT/apksigner" verify dist/Today.apk
+          ls -lh dist/Today.apk
+
+      # ---------- FULL BUILD: native inputs changed ----------
+      - name: Setup Java
+        if: steps.apkcache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - name: Setup Gradle (caches deps + build cache)
+        if: steps.apkcache.outputs.cache-hit != 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          # Default is read-only off the default branch; let feature branches save too.
+          cache-read-only: false
+
       - name: Expo prebuild
+        if: steps.apkcache.outputs.cache-hit != 'true'
         run: CI=1 npx expo prebuild --platform android --no-install
 
       - name: Assemble release APK
+        if: steps.apkcache.outputs.cache-hit != 'true'
         working-directory: android
         # arm64 only: every phone from the last ~8 years; halves build time and size.
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --build-cache
 
-      - name: Collect APK
+      - name: Collect APK and save it for future JS-only builds
+        if: steps.apkcache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p dist
+          mkdir -p dist prebuilt-apk
           cp android/app/build/outputs/apk/release/app-release.apk dist/Today.apk
+          cp android/app/build/outputs/apk/release/app-release.apk prebuilt-apk/
+          cp android/app/debug.keystore prebuilt-apk/
           ls -lh dist/Today.apk
+
+      - name: Cache compiled APK
+        if: steps.apkcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: prebuilt-apk
+          key: ${{ steps.apkcache.outputs.cache-primary-key }}
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
