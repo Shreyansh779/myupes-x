@@ -1,15 +1,16 @@
 import { Redirect } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
-import { DynamicColorIOS } from 'react-native';
 import { useAuth } from '../../store/auth';
+import { useTheme } from '../../theme';
 
-/** System tab bar: iOS 26 draws it as Liquid Glass. Monochrome, per the HIG. */
+/** System tab bar: Liquid Glass on iOS 26, Material bottom nav on Android. Monochrome. */
 export default function TabsLayout() {
   const { signedIn } = useAuth();
+  const t = useTheme(); // DynamicColorIOS throws on Android
   if (!signedIn) return <Redirect href="/login" />;
 
   return (
-    <NativeTabs tintColor={DynamicColorIOS({ light: '#111111', dark: '#F3F2EE' })}>
+    <NativeTabs tintColor={t.text}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: 'sun.max', selected: 'sun.max.fill' }} md="today" />
