@@ -8,6 +8,7 @@ import { Press } from '../../components/Press';
 import { StatusBadge, statusOf, Tile, TileText } from '../../components/Tile';
 import { useAsync } from '../../hooks/useAsync';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
+import { useMarks, withMarks } from '../../store/marks';
 import { tileInk, useTheme } from '../../theme';
 import { enter } from '../../theme/motion';
 
@@ -20,7 +21,9 @@ export default function Subject() {
   const insets = useSafeAreaInsets();
   const { code } = useLocalSearchParams<{ code: string }>();
   const { data } = useAsync(() => svc.attendance());
-  const c = data?.courses.find((x) => x.courseCode === code);
+  const { marks } = useMarks();
+  const found = data?.courses.find((x) => x.courseCode === code);
+  const c = found && withMarks(found, marks);
   const subjectColor = useSubjectColor();
 
   return (

@@ -1,46 +1,59 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useCallback, useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
+import { foldMarks, norm } from '../api/attendanceMath';
 import { isoDate } from '../api/services';
 import type { AttendanceCourse, ClassSlot } from '../api/types';
 
 /**
  * Hand-marked classes ("Attended? ✓ / ✕"), like the attendance-ios-app.
- * A mark only counts until the portal's own register has that day for the
- * subject — then the real row wins and the mark is ignored.
+ * A mark counts on every screen until the portal's own register has that
+ * class (see foldMarks) — then the real row wins and the mark is ignored.
+ * One shared store, so marking on Today updates Attendance immediately.
  */
 type Marks = Record<string, boolean>; // `${date}|${start}|${courseName}` -> attended
 const K = 'myupesx.marks';
 
 export const markKey = (c: ClassSlot) => `${c.date}|${c.start}|${c.courseName}`;
 
-export function useMarks() {
-  const [marks, setMarks] = useState<Marks>({});
+let marks: Marks = {};
+let loaded = false;
+const subs = new Set<() => void>();
+const emit = () => subs.forEach((f) => f());
 
-  useEffect(() => {
-    AsyncStorage.getItem(K)
-      .then((raw) => {
-        const all: Marks = raw ? JSON.parse(raw) : {};
-        // Only today's marks matter; older days are in the register by now.
-        const today = isoDate(new Date());
-        setMarks(Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith(today))));
-      })
-      .catch(() => {});
-  }, []);
-
-  const setMark = useCallback((key: string, attended: boolean | null) => {
-    setMarks((m) => {
-      const next = { ...m };
-      if (attended === null) delete next[key];
-      else next[key] = attended;
-      AsyncStorage.setItem(K, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  }, []);
-
-  return { marks, setMark };
+function load() {
+  if (loaded) return;
+  loaded = true;
+  AsyncStorage.getItem(K)
+    .then((raw) => {
+      const all: Marks = raw ? JSON.parse(raw) : {};
+      // shortcut: keep 30 days of marks; the register catches up long before that.
+      const cutoff = isoDate(new Date(Date.now() - 30 * 864e5));
+      marks = { ...Object.fromEntries(Object.entries(all).filter(([k]) => k.slice(0, 10) >= cutoff)), ...marks };
+      emit();
+    })
+    .catch(() => {});
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+const subscribe = (f: () => void) => {
+  load();
+  subs.add(f);
+  return () => {
+    subs.delete(f);
+  };
+};
+
+function setMark(key: string, attended: boolean | null) {
+  const next = { ...marks };
+  if (attended === null) delete next[key];
+  else next[key] = attended;
+  marks = next;
+  AsyncStorage.setItem(K, JSON.stringify(next)).catch(() => {});
+  emit();
+}
+
+export function useMarks() {
+  return { marks: useSyncExternalStore(subscribe, () => marks), setMark };
+}
 
 /** The attendance row for a timetable class. null is a valid answer; another subject's numbers are not. */
 export function matchCourse(courses: AttendanceCourse[], name: string): AttendanceCourse | null {
@@ -49,15 +62,5 @@ export function matchCourse(courses: AttendanceCourse[], name: string): Attendan
   return courses.find((c) => norm(c.courseName) === n) ?? null;
 }
 
-/** A course with today's hand marks folded in (only for days the register doesn't have yet). */
-export function withMarks(course: AttendanceCourse, today: ClassSlot[], marks: Marks): AttendanceCourse {
-  let { present, total } = course;
-  for (const c of today) {
-    const m = marks[markKey(c)];
-    if (m === undefined || matchCourse([course], c.courseName) === null) continue;
-    if (course.sessions.some((s) => s.date === c.date && s.time === c.start)) continue; // register already has it
-    total += 1;
-    if (m) present += 1;
-  }
-  return { ...course, present, total, percent: total ? Math.floor((present * 100) / total) : 0 };
-}
+/** A course with hand marks folded in (only for classes the register doesn't have yet). */
+export const withMarks = (course: AttendanceCourse, m: Marks): AttendanceCourse => foldMarks(course, m);
