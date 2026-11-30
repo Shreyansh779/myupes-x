@@ -53,6 +53,7 @@ export default function Login() {
             keyboardType="email-address"
             textContentType="username"
             autoComplete="username"
+            importantForAutofill="yes"
           />
           <View style={{ height: 12 }} />
           <Field
@@ -63,6 +64,7 @@ export default function Login() {
             secureTextEntry={!show}
             textContentType="password"
             autoComplete="current-password"
+            importantForAutofill="yes"
             right={
               <Press onPress={() => setShow((v) => !v)} accessibilityLabel={show ? 'Hide password' : 'Show password'} hitSlop={10}>
                 <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={t.textMuted} />
