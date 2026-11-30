@@ -9,14 +9,16 @@ import { StatusBadge, statusOf, Tile, TileText, type TileColor } from '../../com
 import { useAsync } from '../../hooks/useAsync';
 import { useForeground } from '../../hooks/useForeground';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
+import { useMarks, withMarks } from '../../store/marks';
 import { enter, layout } from '../../theme/motion';
 
 export default function Attendance() {
   const fg = useForeground();
   const { data, loading, refreshing, refresh } = useAsync((force) => svc.attendance(force), [fg], peek<AttendanceSummary>('attendance')?.data ?? null);
   const subjectColor = useSubjectColor();
+  const { marks } = useMarks();
   // Every subject needs 75% on its own, so the one closest to the line comes first.
-  const courses = [...(data?.courses ?? [])].sort((a, b) => a.present * b.total - b.present * a.total);
+  const courses = (data?.courses ?? []).map((c) => withMarks(c, marks)).sort((a, b) => a.present * b.total - b.present * a.total);
   const below = courses.filter((c) => statusOf(c.present, c.total) === 'below').length;
   const edge = courses.filter((c) => statusOf(c.present, c.total) === 'edge').length;
   const eyebrow = !courses.length

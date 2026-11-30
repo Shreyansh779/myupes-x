@@ -37,7 +37,7 @@ export default function Today() {
 
   const courseFor = (c: ClassSlot): AttendanceCourse | null => {
     const m = matchCourse(att.data?.courses ?? [], c.courseName);
-    return m && withMarks(m, todays, marks);
+    return m && withMarks(m, marks);
   };
   const statusFor = (c: ClassSlot): Status => {
     const m = courseFor(c);

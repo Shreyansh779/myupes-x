@@ -34,7 +34,22 @@ const ok = (c, m) => (c ? pass++ : (fail++, console.log('FAIL:', m)));
 
 const { cleanName, htmlToText, firstLink, tokenFileUrl, localFileName } = await load('text.js');
 const { buildFromState, buildSections, allModules, mapModule } = await load('lmsStructure.js');
-const { budget, pct } = await load('attendanceMath.js');
+const { budget, pct, foldMarks } = await load('attendanceMath.js');
+
+// --- hand marks folded into attendance ---
+{
+  const c = { courseName: 'Data Structures', present: 6, total: 8, percent: 75, sessions: [{ date: '2026-11-28', time: '09:00' }] };
+  const m = {
+    '2026-11-30|09:00|Data Structures': true, // not in register yet -> counts
+    '2026-12-01|10:00|data-structures': false, // name match ignores case/punctuation
+    '2026-11-30|11:00|Operating Systems': true, // other subject -> ignored
+    '2026-11-27|09:00|Data Structures': true, // register has moved past this day -> ignored
+    '2026-11-28|09:00|Data Structures': true, // register already has this class -> ignored
+  };
+  const f = foldMarks(c, m);
+  ok(f.present === 7 && f.total === 10 && f.percent === 70, `foldMarks counts (${f.present}/${f.total} ${f.percent}%)`);
+  ok(foldMarks(c, {}) .total === 8 && c.total === 8, 'foldMarks no marks, no mutation');
+}
 
 // --- attendance maths: brute-force every present/total up to 150 classes ---
 let mismatches = 0;
