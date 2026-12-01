@@ -12,7 +12,7 @@ import { useAsync } from '../../hooks/useAsync';
 import { useForeground } from '../../hooks/useForeground';
 import { useSubjectColor } from '../../hooks/useSubjectColor';
 import { matchCourse } from '../../store/marks';
-import { radius, useTheme } from '../../theme';
+import { pastel, radius, tileInk, useTheme } from '../../theme';
 import { crossfade, enter, pageIn } from '../../theme/motion';
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -59,8 +59,8 @@ export default function Timetable() {
         <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
           {!onToday && (
             <Press onPress={goToday} accessibilityLabel="Go to today" hitSlop={8}>
-              <View style={{ borderWidth: 2, borderColor: t.tint, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 5, marginRight: 4 }}>
-                <Text style={{ color: t.text, fontSize: 13, fontWeight: '800' }}>Today</Text>
+              <View style={{ borderWidth: 3, borderColor: t.edge, borderRadius: radius.sm, backgroundColor: pastel.butter, paddingHorizontal: 10, paddingVertical: 4, marginRight: 4 }}>
+                <Text style={{ color: tileInk, fontSize: 12, fontWeight: '900', letterSpacing: 0.5, textTransform: 'uppercase' }}>Today</Text>
               </View>
             </Press>
           )}
@@ -81,16 +81,16 @@ export default function Timetable() {
             <Press key={iso} onPress={() => setDay(iso)} accessibilityLabel={`${d.toDateString()}, ${n} classes`} accessibilityState={{ selected: active }}>
               <View
                 style={{
-                  width: 44, paddingVertical: 8, borderRadius: radius.md, alignItems: 'center',
-                  backgroundColor: active ? t.tint : 'transparent',
-                  borderWidth: 2, borderColor: active || iso === today ? t.tint : t.outline,
+                  width: 44, paddingVertical: 8, borderRadius: radius.sm, alignItems: 'center',
+                  backgroundColor: active ? t.tint : iso === today ? pastel.butter : t.paper,
+                  borderWidth: active || iso === today ? 3 : 2, borderColor: t.edge,
                 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: active ? t.tintOn : t.textMuted }}>{d.toLocaleDateString('en-US', { weekday: 'short' })}</Text>
-                <Text style={{ fontSize: 17, fontWeight: '900', color: active ? t.tintOn : t.text }}>{d.getDate()}</Text>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: active ? t.tintOn : iso === today ? tileInk : t.textMuted, textTransform: 'uppercase' }}>{d.toLocaleDateString('en-US', { weekday: 'short' })}</Text>
+                <Text style={{ fontSize: 17, fontWeight: '900', color: active ? t.tintOn : iso === today ? tileInk : t.text }}>{d.getDate()}</Text>
                 {/* one dot per class, up to 4 */}
                 <View style={{ flexDirection: 'row', gap: 2, height: 4, marginTop: 4 }}>
                   {Array.from({ length: Math.min(n, 4) }, (_, i) => (
-                    <View key={i} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: active ? t.tintOn : t.textMuted }} />
+                    <View key={i} style={{ width: 4, height: 4, backgroundColor: active ? t.tintOn : iso === today ? tileInk : t.textMuted }} />
                   ))}
                 </View>
               </View>
@@ -153,8 +153,8 @@ export default function Timetable() {
 
 function Tag({ label }: { label: string }) {
   return (
-    <View style={{ backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: '#111111', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
-      <Text style={{ fontSize: 10.5, fontWeight: '900', letterSpacing: 0.4, color: '#111111' }}>{label}</Text>
+    <View style={{ backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: tileInk, borderRadius: radius.sm, paddingHorizontal: 8, paddingVertical: 2 }}>
+      <Text style={{ fontSize: 10.5, fontWeight: '900', letterSpacing: 0.4, color: tileInk }}>{label}</Text>
     </View>
   );
 }
