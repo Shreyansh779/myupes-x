@@ -50,7 +50,7 @@ export default function Subject() {
               return (
                 <Animated.View entering={enter(0)}>
                 <Tile color={color}>
-                  <StatusBadge status={statusOf(c.present, c.total)} />
+                  <StatusBadge status={statusOf(c.present, c.total)} style={{ marginBottom: 6 }} />
                   <TileText on={color} style={{ fontSize: 64, fontWeight: '900', letterSpacing: -2, lineHeight: 66, fontVariant: ['tabular-nums'] }}>{b.n}</TileText>
                   <TileText on={color} style={{ fontSize: 16, fontWeight: '800' }}>
                     {b.safe ? (b.n === 1 ? 'class you can miss' : 'classes you can miss') : `more in a row to reach 75%`}

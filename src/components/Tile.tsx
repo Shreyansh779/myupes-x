@@ -13,11 +13,11 @@ export function statusOf(present: number, total: number): Status {
 }
 
 /** Attendance status, independent of the subject's colour: filled ink = below 75%, outlined = can't miss. */
-export function StatusBadge({ status }: { status: Status }) {
+export function StatusBadge({ status, style }: { status: Status; style?: ViewStyle }) {
   if (status === 'ok') return null;
   const below = status === 'below';
   return (
-    <View style={{ alignSelf: 'flex-start', borderWidth: 2, borderColor: tileInk, backgroundColor: below ? tileInk : '#FFFFFF', borderRadius: radius.sm, paddingHorizontal: 8, paddingVertical: 2 }}>
+    <View style={[{ alignSelf: 'flex-start', borderWidth: 2, borderColor: tileInk, backgroundColor: below ? tileInk : '#FFFFFF', borderRadius: radius.sm, paddingHorizontal: 8, paddingVertical: 2 }, style]}>
       <Text style={{ fontSize: 10.5, fontWeight: '900', letterSpacing: 0.4, color: below ? '#FFFFFF' : tileInk }}>{below ? 'BELOW 75%' : "CAN'T MISS"}</Text>
     </View>
   );

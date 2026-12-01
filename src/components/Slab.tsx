@@ -32,7 +32,8 @@ export function Slab({ style, face, offset = shadowOffset.tile, radius = R.lg, b
       style={{ position: 'absolute', top: offset, left: offset, right: -offset, bottom: -offset, borderRadius: radius, backgroundColor: shadowColor ?? t.shadow }}
     />
   );
-  const faceStyle: ViewStyle = { borderWidth: stroke, borderColor: borderColor ?? t.edge, borderRadius: radius, ...face };
+  // flexGrow: the face fills its slot (e.g. a stretched grid cell), so the shadow behind it always matches.
+  const faceStyle: ViewStyle = { flexGrow: 1, borderWidth: stroke, borderColor: borderColor ?? t.edge, borderRadius: radius, ...face };
 
   if (!pressable) {
     return (

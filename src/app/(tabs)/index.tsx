@@ -122,7 +122,7 @@ function Deadlines({ items }: { items: LmsDeadline[] }) {
 function Featured({ c, color, status, live, mark, onMark }: { c: ClassSlot; color: TileColor; status: Status; live: boolean; mark?: boolean; onMark: (v: boolean | null) => void }) {
   return (
     <Tile color={color} style={{ width: '100%' }}>
-      <StatusBadge status={status} />
+      <StatusBadge status={status} style={{ marginBottom: 6 }} />
       <TileText on={color} muted style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.3 }}>
         {live ? 'NOW' : 'NEXT'} · {c.start}–{c.end}
       </TileText>
@@ -142,7 +142,7 @@ function Featured({ c, color, status, live, mark, onMark }: { c: ClassSlot; colo
 function Small({ c, color, status, started, mark, onMark }: { c: ClassSlot; color: TileColor; status: Status; started: boolean; mark?: boolean; onMark: (v: boolean | null) => void }) {
   return (
     <Tile color={color} style={{ flex: 1 }}>
-      <StatusBadge status={status} />
+      <StatusBadge status={status} style={{ marginBottom: 6 }} />
       <TileText on={color} muted style={{ fontSize: 11, fontWeight: '800' }}>
         {c.start}
       </TileText>
