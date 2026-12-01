@@ -40,8 +40,12 @@ export function Page({
         }>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 16 }}>
           <View style={{ flex: 1 }}>
-            {eyebrow ? <Text style={{ fontSize: 13, fontWeight: '700', color: t.textMuted }}>{eyebrow}</Text> : null}
-            <Text style={{ fontSize: 34, fontWeight: '900', color: t.text, letterSpacing: -1 }} accessibilityRole="header">
+            {eyebrow ? (
+              <View style={{ alignSelf: 'flex-start', backgroundColor: t.tint, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 6, transform: [{ rotate: '-1.5deg' }] }}>
+                <Text style={{ fontSize: 12, fontWeight: '900', letterSpacing: 0.8, textTransform: 'uppercase', color: t.tintOn }}>{eyebrow}</Text>
+              </View>
+            ) : null}
+            <Text style={{ fontSize: 38, fontWeight: '900', color: t.text, letterSpacing: -1.5, textTransform: 'uppercase' }} accessibilityRole="header">
               {title}
             </Text>
           </View>

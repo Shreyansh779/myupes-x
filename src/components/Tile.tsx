@@ -1,7 +1,7 @@
 import { Text, View, type TextProps, type ViewStyle } from 'react-native';
 import { budget } from '../api/services';
-import { pastel, radius, tileInk, useTheme } from '../theme';
-import { Press } from './Press';
+import { pastel, radius, shadowOffset, tileInk, useTheme } from '../theme';
+import { Slab } from './Slab';
 
 export type TileColor = keyof typeof pastel | 'paper';
 
@@ -17,13 +17,13 @@ export function StatusBadge({ status }: { status: Status }) {
   if (status === 'ok') return null;
   const below = status === 'below';
   return (
-    <View style={{ alignSelf: 'flex-start', borderWidth: 2, borderColor: tileInk, backgroundColor: below ? tileInk : 'transparent', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
+    <View style={{ alignSelf: 'flex-start', borderWidth: 2, borderColor: tileInk, backgroundColor: below ? tileInk : '#FFFFFF', borderRadius: radius.sm, paddingHorizontal: 8, paddingVertical: 2 }}>
       <Text style={{ fontSize: 10.5, fontWeight: '900', letterSpacing: 0.4, color: below ? '#FFFFFF' : tileInk }}>{below ? 'BELOW 75%' : "CAN'T MISS"}</Text>
     </View>
   );
 }
 
-/** The one card of the app: flat fill, ink outline, hard offset shadow in light mode. */
+/** The one card of the app: flat colour block, thick ink outline, hard offset shadow; sinks when pressed. */
 export function Tile({
   color = 'paper',
   onPress,
@@ -41,28 +41,16 @@ export function Tile({
 }) {
   const t = useTheme();
   const pressable = onPress || onLongPress;
-  const body = (
-    <View
-      style={[
-        {
-          backgroundColor: color === 'paper' ? t.paper : pastel[color],
-          borderWidth: 2,
-          borderColor: color === 'paper' && t.mode === 'dark' ? t.outline : t.edge,
-          borderRadius: radius.lg,
-          padding: 13,
-        },
-        t.hardShadow && { shadowColor: t.edge, shadowOffset: { width: 3, height: 3 }, shadowOpacity: 1, shadowRadius: 0 },
-        !pressable && style,
-      ]}>
+  return (
+    <Slab
+      style={style}
+      face={{ backgroundColor: color === 'paper' ? t.paper : pastel[color], padding: 14 }}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole={pressable ? 'button' : undefined}
+      accessibilityLabel={label}>
       {children}
-    </View>
-  );
-  return pressable ? (
-    <Press onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityLabel={label} style={style}>
-      {body}
-    </Press>
-  ) : (
-    body
+    </Slab>
   );
 }
 
@@ -73,18 +61,20 @@ export function TileText({ on = 'paper', muted, style, ...rest }: TextProps & { 
   return <Text {...rest} style={[{ color: base, opacity: muted ? 0.68 : 1 }, style]} />;
 }
 
-/** Small pill button with a hard edge (✓ / ✕ / Join). `small` for tight tiles. */
+/** Small chunky button with a hard edge (✓ / ✕ / Join). `small` for tight tiles. */
 export function PillButton({ label, onPress, filled, a11y, small }: { label: string; onPress: () => void; filled?: boolean; a11y?: string; small?: boolean }) {
-  const t = useTheme();
   return (
-    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y ?? label} hitSlop={10}>
-      <View
-        style={[
-          { paddingHorizontal: small ? 10 : 13, paddingVertical: small ? 5 : 7, borderRadius: radius.pill, borderWidth: 2, borderColor: tileInk, backgroundColor: filled ? tileInk : '#FFFFFF' },
-          t.hardShadow && { shadowColor: tileInk, shadowOffset: { width: 2, height: 2 }, shadowOpacity: 1, shadowRadius: 0 },
-        ]}>
-        <Text style={{ fontSize: small ? 12 : 13, fontWeight: '800', color: filled ? '#FFFFFF' : tileInk }}>{label}</Text>
-      </View>
-    </Press>
+    <Slab
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={a11y ?? label}
+      hitSlop={10}
+      offset={shadowOffset.control}
+      radius={radius.md}
+      borderColor={tileInk}
+      shadowColor={tileInk}
+      face={{ paddingHorizontal: small ? 10 : 13, paddingVertical: small ? 5 : 7, backgroundColor: filled ? tileInk : '#FFFFFF' }}>
+      <Text style={{ fontSize: small ? 12 : 13, fontWeight: '900', letterSpacing: 0.3, textTransform: 'uppercase', color: filled ? '#FFFFFF' : tileInk }}>{label}</Text>
+    </Slab>
   );
 }

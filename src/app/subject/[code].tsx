@@ -61,7 +61,7 @@ export default function Subject() {
                   {/* the register: filled = present, outlined = absent, oldest first */}
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 14 }} accessibilityLabel={`${c.present} present, ${c.total - c.present} absent`}>
                     {[...c.sessions].reverse().map((s, i) => (
-                      <View key={i} style={{ width: 11, height: 11, borderRadius: 3, borderWidth: 1.5, borderColor: tileInk, backgroundColor: s.present ? tileInk : 'transparent' }} />
+                      <View key={i} style={{ width: 11, height: 11, borderRadius: 0, borderWidth: 2, borderColor: tileInk, backgroundColor: s.present ? tileInk : 'transparent' }} />
                     ))}
                   </View>
                 </Tile>

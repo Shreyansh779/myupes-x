@@ -39,7 +39,7 @@ export default function Login() {
             <Tile color="butter" style={{ width: 64, alignItems: 'center', marginBottom: 16 }}>
               <TileText on="butter" style={{ fontSize: 30, fontWeight: '900' }}>T</TileText>
             </Tile>
-            <Text style={{ fontSize: 34, fontWeight: '900', color: t.text, letterSpacing: -1 }}>Today</Text>
+            <Text style={{ fontSize: 44, fontWeight: '900', color: t.text, letterSpacing: -1.5, textTransform: 'uppercase' }}>Today</Text>
             <Text style={{ fontSize: 15, color: t.textMuted, fontWeight: '600', marginTop: 2 }}>Sign in with your UPES email</Text>
           </View>
 
@@ -87,7 +87,7 @@ export default function Login() {
 function Field({ icon, right, ...props }: React.ComponentProps<typeof TextInput> & { icon: keyof typeof Ionicons.glyphMap; right?: React.ReactNode }) {
   const t = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 54, borderRadius: radius.md, paddingHorizontal: 14, backgroundColor: t.paper, borderWidth: 2, borderColor: t.mode === 'dark' ? t.outline : t.edge }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 56, borderRadius: radius.md, paddingHorizontal: 14, backgroundColor: t.paper, borderWidth: 3, borderColor: t.edge }}>
       <Ionicons name={icon} size={20} color={t.textMuted} />
       <TextInput placeholderTextColor={t.textFaint} style={{ flex: 1, color: t.text, fontSize: 16, fontWeight: '600' }} {...props} />
       {right}
