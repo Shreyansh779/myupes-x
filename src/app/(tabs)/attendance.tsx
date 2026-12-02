@@ -17,8 +17,14 @@ export default function Attendance() {
   const { data, loading, refreshing, refresh } = useAsync((force) => svc.attendance(force), [fg], peek<AttendanceSummary>('attendance')?.data ?? null);
   const subjectColor = useSubjectColor();
   const { marks } = useMarks();
-  // Every subject needs 75% on its own, so the one closest to the line comes first.
-  const courses = (data?.courses ?? []).map((c) => withMarks(c, marks)).sort((a, b) => a.present * b.total - b.present * a.total);
+  // Tightest first: below 75% (most classes to make up first), then by how many you can miss; ties by percentage.
+  const slack = (c: AttendanceCourse) => {
+    const b = budget(c.present, c.total);
+    return b.safe ? b.n : -b.n - 1;
+  };
+  const courses = (data?.courses ?? [])
+    .map((c) => withMarks(c, marks))
+    .sort((a, b) => slack(a) - slack(b) || a.present * b.total - b.present * a.total);
   const below = courses.filter((c) => statusOf(c.present, c.total) === 'below').length;
   const edge = courses.filter((c) => statusOf(c.present, c.total) === 'edge').length;
   const eyebrow = !courses.length
@@ -56,7 +62,7 @@ function Row({ c, color }: { c: AttendanceCourse; color: TileColor }) {
       color={color}
       label={`${c.courseName}, ${b.safe ? `can miss ${b.n}` : `must attend ${b.n}`}, ${c.percent} percent`}
       onPress={() => router.push({ pathname: '/subject/[code]', params: { code: c.courseCode } })}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ flex: 1, gap: 4 }}>
           <StatusBadge status={status} />
           <TileText on={color} style={{ fontSize: 16, fontWeight: '800', letterSpacing: -0.2 }}>{c.courseName}</TileText>
